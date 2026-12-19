@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Payroll &amp; Wise Invoice Calculator</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=5">
 <script>
   // Apply the saved theme before the page paints (no flash). ?theme=night|day works for testing.
   (function(){var q=(location.search.match(/theme=(day|night)/)||[])[1],s=null;
@@ -36,11 +36,14 @@
 <!-- Period + exchange rate bar (always visible) -->
 <section class="periodbar">
   <div class="period">
-    <span class="muted small">Invoice period</span>
+    <span class="muted small">Invoice period <span id="periodDays" class="small"></span></span>
     <strong id="periodLabel" class="period-label"></strong>
   </div>
-  <label class="inline">Week starting
+  <label class="inline">Start date
     <input id="periodStart" type="date">
+  </label>
+  <label class="inline">End date
+    <input id="periodEnd" type="date">
   </label>
   <label class="inline">Exchange rate (1 USD = ₱)
     <input id="rateInput" type="text" inputmode="decimal" class="rate-input">
@@ -83,15 +86,25 @@
   <section id="tab-timesheet" class="panel">
     <div class="card">
       <div class="card-head">
-        <h2>Weekly Timesheet</h2>
-        <div class="actions">
-          <label class="secondary file-btn">Import Excel / CSV<input id="importFile" type="file" accept=".xlsx,.xls,.csv" hidden></label>
-          <button id="clearHours" class="secondary">Clear hours</button>
-        </div>
+        <h2>Timesheet</h2>
+        <button id="clearHours" class="secondary">Clear hours</button>
       </div>
-      <p class="muted">Type hours as <strong>HH:MM:SS</strong> (for example 7:45:30). You can also type 8 or 7.5 for plain hours.</p>
-      <div class="table-wrap"><table class="grid-table ts" id="tsTable"></table></div>
+      <p class="muted small" style="margin:0 0 6px">How do you want to enter the hours?</p>
+      <div class="seg" id="tsMode" role="group" aria-label="How to enter hours">
+        <button type="button" data-view="daily">Daily hours</button>
+        <button type="button" data-view="total">Total hours</button>
+        <button type="button" data-view="import">Import Excel / CSV</button>
+      </div>
+      <p id="tsHint" class="muted"></p>
+      <p id="tsUsing" class="using"></p>
+      <div id="tsTableWrap" class="table-wrap"><table class="grid-table ts" id="tsTable"></table></div>
+      <p id="tsOutside" class="warn small"></p>
+      <div id="tsImport" hidden>
+        <label class="primary file-btn">Choose Excel / CSV file<input id="importFile" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+        <p class="muted small">The file needs an <strong>Employee</strong> column. Then either day columns (dates like 12/14/2026, or Monday...Sunday) for daily hours, or a <strong>Total</strong> column for total hours. Names must match the Employees tab.</p>
+      </div>
       <div id="importReport" class="report"></div>
+      <button id="goTs" class="secondary" type="button" hidden>Open the timesheet</button>
     </div>
   </section>
 
@@ -128,6 +141,12 @@
           <button class="secondary js-csv">CSV</button>
         </div>
       </div>
+      <div class="form-row invoice-edit">
+        <label>Company name<input id="iCompany" type="text" autocomplete="off" placeholder="Your company name"></label>
+        <label>Bill to (client)<input id="iClient" type="text" autocomplete="off" placeholder="Optional"></label>
+        <label>Invoice number<input id="iNo" type="text" autocomplete="off" placeholder="Automatic"></label>
+      </div>
+      <p class="muted small">Edit these here and the invoice below updates. Leave the invoice number blank for the automatic one. The dates are set at the top of the page.</p>
       <div id="invoicePreview" class="paper"></div>
     </div>
   </section>
@@ -163,7 +182,7 @@
         <label>Bill to (client name, optional)<input id="sClient" type="text"></label>
         <label>Invoice number prefix<input id="sPrefix" type="text"></label>
         <label>Next invoice number<input id="sNextNo" type="number" min="1" step="1"></label>
-        <label>Week starts on
+        <label>Default week starts on (suggested dates only)
           <select id="sWeekStart"><option value="0">Sunday</option><option value="1">Monday</option><option value="6">Saturday</option></select>
         </label>
         <label>Default bank fee for new employees (USD)<input id="sBank" type="text" inputmode="decimal"></label>
@@ -188,8 +207,8 @@
 
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/html2pdf.bundle.min.js"></script>
-<script src="calc.js?v=2"></script>
-<script src="theme.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="calc.js?v=5"></script>
+<script src="theme.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

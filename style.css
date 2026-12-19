@@ -4,14 +4,14 @@
   --accent:#1f7a4d;--accent-d:#176039;--on-accent:#fff;--accent-soft:#e3f4ea;
   --input:#fff;--th:#f1f8f4;--head:rgba(255,255,255,.88);--danger:#b42318;--danger-bg:#fff1f0;
   --c-base:#1d4ed8;--c-wise:#c2410c;--c-bank:#7c3aed;--c-client:#047857;--c-client-bg:#e2f6ec;
-  --shadow:0 4px 18px rgba(20,90,50,.10);
+  --shadow:0 4px 18px rgba(20,90,50,.10);--sticky:#f6fbf8;
 }
 [data-theme="night"]{
   --page:#060a12;--card:rgba(13,20,33,.88);--line:rgba(130,170,150,.24);--text:#e6efe9;--muted:#9bb0a4;
   --accent:#4ade80;--accent-d:#86efac;--on-accent:#04210f;--accent-soft:rgba(74,222,128,.13);
   --input:rgba(5,9,16,.75);--th:rgba(255,255,255,.05);--head:rgba(7,11,19,.82);--danger:#ff8a80;--danger-bg:rgba(255,100,90,.12);
   --c-base:#7aa7ff;--c-wise:#fdba74;--c-bank:#c4b5fd;--c-client:#6ee7b7;--c-client-bg:rgba(52,211,153,.14);
-  --shadow:0 4px 22px rgba(0,0,0,.45);
+  --shadow:0 4px 22px rgba(0,0,0,.45);--sticky:#0d1421;
 }
 *{box-sizing:border-box}
 body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--page);color:var(--text);font-size:16px;line-height:1.45}
@@ -90,13 +90,13 @@ button,.file-btn{font:inherit;font-weight:600;padding:8px 14px;border-radius:8px
 .msg.ok{color:var(--c-client)}.msg.err{color:var(--danger)}
 .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .grid-table{border-collapse:collapse;width:100%;font-size:.93rem}
-.grid-table th,.grid-table td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;white-space:nowrap}
+.grid-table th,.grid-table td{border-bottom:1px solid var(--line);padding:8px 8px;text-align:left;white-space:nowrap}
 .grid-table th{background:var(--th);font-size:.82rem;text-transform:uppercase;letter-spacing:.02em;color:var(--muted)}
 .grid-table td.num,.grid-table th.num{text-align:right;font-variant-numeric:tabular-nums}
 .grid-table tr.total td{font-weight:700;background:var(--th);border-top:2px solid var(--text)}
 .grid-table tr.inactive td{opacity:.55}
 .grid-table input{width:100%}
-.ts input{width:96px;text-align:center;font-variant-numeric:tabular-nums}
+.ts input{width:84px;text-align:center;font-variant-numeric:tabular-nums}
 .ts td.name{font-weight:600}
 .ts th{text-align:center}
 .c-base{color:var(--c-base)}.c-wise{color:var(--c-wise)}.c-bank{color:var(--c-bank)}
@@ -125,3 +125,22 @@ td.c-client,th.c-client{color:var(--c-client);background:var(--c-client-bg)}
   .periodbar{margin:10px;padding:10px}.period-label{font-size:1.05rem}
   main{padding:10px}
 }
+
+/* editable names in the timesheet; sticky first column for long periods */
+.ts td.name{padding:4px 6px;position:sticky;left:0;background:var(--sticky);z-index:1}
+.ts td.name input{width:150px;text-align:left;font-weight:600}
+.ts th:first-child{position:sticky;left:0;background:var(--th);z-index:2}
+.invoice-edit{margin:6px 0 4px}
+.warn.small{margin:6px 0 0}
+
+
+/* choose how to enter hours */
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--accent);border-radius:10px;overflow:hidden;margin-bottom:8px}
+.seg button{border:0;border-radius:0;background:var(--card);color:var(--accent);padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;border-right:1px solid var(--accent)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--accent-soft)}
+.seg button.active{background:var(--accent);color:var(--on-accent)}
+.using{margin:2px 0 8px;font-weight:600;color:var(--c-client)}
+.totals td input[data-t]{width:200px;text-align:left}
+#tsImport{margin:10px 0}
+.totals td.name input{width:230px}

@@ -11,18 +11,34 @@
     return {
       employees: [],
       settings: { company: "", client: "", prefix: "INV", nextNo: 1, weekStart: 0, bankCents: 61, rate4: 639000 },
-      draft: { start: "", hours: {}, rateStr: "63.90", rateSource: "", invoiceDate: "" },
+      draft: { start: "", end: "", mode: "daily", hours: {}, totals: {}, rateStr: "63.90", rateSource: "", invoiceDate: "", invoiceNo: "" },
       history: [],
     };
   }
   let S = load();
+  // Fill in anything missing and upgrade older saved data (hours used to be a list of 7 days).
+  function normalize(d) {
+    const base = defaults();
+    const s = { ...base, ...d, settings: { ...base.settings, ...d.settings }, draft: { ...base.draft, ...d.draft }, history: d.history || [] };
+    if (!s.draft.hours || typeof s.draft.hours !== "object") s.draft.hours = {};
+    if (!s.draft.totals || typeof s.draft.totals !== "object") s.draft.totals = {};
+    if (s.draft.mode !== "total") s.draft.mode = "daily";
+    if (s.draft.start && !s.draft.end) s.draft.end = addDaysISO(s.draft.start, 6);
+    Object.keys(s.draft.hours).forEach((id) => {
+      const h = s.draft.hours[id];
+      if (Array.isArray(h)) {
+        const m = {};
+        h.forEach((v, i) => { if (v && s.draft.start) m[addDaysISO(s.draft.start, i)] = v; });
+        s.draft.hours[id] = m;
+      }
+    });
+    return s;
+  }
+  function addDaysISO(iso, n) { const [y, m, d] = iso.split("-").map(Number); const x = new Date(y, m - 1, d + n); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); }
   function load() {
     try {
       const d = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (d && d.employees) {
-        const base = defaults();
-        return { ...base, ...d, settings: { ...base.settings, ...d.settings }, draft: { ...base.draft, ...d.draft } };
-      }
+      if (d && d.employees) return normalize(d);
     } catch (e) {}
     return defaults();
   }
@@ -53,27 +69,53 @@
     return toISO(d);
   }
   const longDate = (iso) => { const d = fromISO(iso); return MONTHS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear(); };
-  function periodLabel(start) {
-    const a = fromISO(start), b = fromISO(addDays(start, 6));
+  const MAX_DAYS = 62;
+  function periodLabel(start, end) {
+    const a = fromISO(start), b = fromISO(end || start);
     if (a.getFullYear() === b.getFullYear())
       return MONTHS[a.getMonth()] + " " + a.getDate() + " – " + MONTHS[b.getMonth()] + " " + b.getDate() + ", " + b.getFullYear();
-    return longDate(start) + " – " + longDate(addDays(start, 6));
+    return longDate(start) + " – " + longDate(end);
   }
+  function dayCount(start, end) { return Math.round((fromISO(end) - fromISO(start)) / 86400000) + 1; }
+  // Problem with the chosen dates, or "" if fine.
+  function periodError() {
+    const { start, end } = S.draft;
+    if (!start || !end) return "Choose a start date and an end date.";
+    const n = dayCount(start, end);
+    if (n < 1) return "The end date must be on or after the start date.";
+    if (n > MAX_DAYS) return "The period is longer than " + MAX_DAYS + " days. Please check the dates.";
+    return "";
+  }
+  // Every date in the chosen period, as YYYY-MM-DD.
+  function periodDays() {
+    if (periodError()) return [];
+    const out = [], n = dayCount(S.draft.start, S.draft.end);
+    for (let i = 0; i < n; i++) out.push(addDays(S.draft.start, i));
+    return out;
+  }
+  const shortDay = (iso) => { const d = fromISO(iso); return DAY_NAMES[d.getDay()].slice(0, 3) + " " + MONTHS[d.getMonth()].slice(0, 3) + " " + d.getDate(); };
   if (!S.draft.start) S.draft.start = defaultStart();
+  if (!S.draft.end) S.draft.end = addDays(S.draft.start, 6);
   if (!S.draft.invoiceDate) S.draft.invoiceDate = toISO(new Date());
 
   /* ================= core: build the current payroll ================= */
   const active = () => S.employees.filter((e) => e.active);
-  function hoursOf(id) { if (!S.draft.hours[id]) S.draft.hours[id] = ["", "", "", "", "", "", ""]; return S.draft.hours[id]; }
+  function hoursOf(id) { if (!S.draft.hours[id]) S.draft.hours[id] = {}; return S.draft.hours[id]; }
 
   function current() {
-    const rows = [], invalid = [];
+    const rows = [], invalid = [], days = periodDays();
     active().forEach((e) => {
       let seconds = 0;
-      hoursOf(e.id).forEach((v, i) => {
-        const p = C.parseDuration(v);
-        if (p.ok) seconds += p.seconds; else invalid.push(e.name + " (" + DAY_NAMES[(S.settings.weekStart + i) % 7] + ")");
-      });
+      if (S.draft.mode === "total") {                       // one total typed per employee
+        const p = C.parseDuration(S.draft.totals[e.id]);
+        if (p.ok) seconds = p.seconds; else invalid.push(e.name + " (total hours)");
+      } else {                                              // sum of the daily hours
+        const h = hoursOf(e.id);
+        days.forEach((d) => {
+          const p = C.parseDuration(h[d]);
+          if (p.ok) seconds += p.seconds; else invalid.push(e.name + " (" + shortDay(d) + ")");
+        });
+      }
       const r = C.calcEmployee({ seconds, rateCents: e.rateCents, bankCents: e.bankCents });
       r.name = e.name; r.id = e.id; rows.push(r);
     });
@@ -81,6 +123,7 @@
     const rate4 = C.parseRate(S.draft.rateStr);
     return {
       rows, totals, invalid,
+      periodErr: periodError(),
       rate4: rate4 && rate4 > 0 ? rate4 : null,
       errors: C.validate(rows, totals),
     };
@@ -88,16 +131,18 @@
 
   // A frozen copy used for invoices, exports and history.
   function snapshot(cur, invoiceNo) {
+    const ok = !periodError();
     return {
       id: uid(), invoiceNo, createdAt: new Date().toISOString(),
-      start: S.draft.start, end: addDays(S.draft.start, 6), periodLabel: periodLabel(S.draft.start),
+      start: S.draft.start, end: S.draft.end, periodLabel: ok ? periodLabel(S.draft.start, S.draft.end) : "(choose valid dates)",
       invoiceDate: S.draft.invoiceDate, company: S.settings.company, client: S.settings.client,
       rate4: cur.rate4,
       rows: cur.rows.map((r) => ({ name: r.name, seconds: r.seconds, rateCents: r.rateCents, baseCents: r.baseCents, wiseCents: r.wiseCents, bankCents: r.bankCents, clientCents: r.clientCents })),
       totals: cur.totals,
     };
   }
-  const nextInvoiceNo = () => (S.settings.prefix || "INV") + "-" + String(S.settings.nextNo).padStart(4, "0");
+  const autoInvoiceNo = () => (S.settings.prefix || "INV") + "-" + String(S.settings.nextNo).padStart(4, "0");
+  const nextInvoiceNo = () => (S.draft.invoiceNo || "").trim() || autoInvoiceNo();
 
   /* ================= tabs ================= */
   function showTab(name) {
@@ -122,15 +167,28 @@
 
   /* ================= period bar ================= */
   function renderPeriodBar() {
-    $("periodLabel").textContent = periodLabel(S.draft.start);
+    const err = periodError();
+    $("periodLabel").textContent = err ? "Choose valid dates" : periodLabel(S.draft.start, S.draft.end);
+    $("periodDays").textContent = err || dayCount(S.draft.start, S.draft.end) + " day" + (dayCount(S.draft.start, S.draft.end) === 1 ? "" : "s");
+    $("periodDays").classList.toggle("warn", !!err);
     $("periodStart").value = S.draft.start;
+    $("periodEnd").value = S.draft.end;
     if (document.activeElement !== $("rateInput")) $("rateInput").value = S.draft.rateStr;
     $("rateInput").classList.toggle("invalid", !current().rate4);
     $("rateSource").textContent = S.draft.rateSource || "";
   }
+  // Start / end dates. Any length is fine (7 days, 8 days, ...), up to MAX_DAYS.
   $("periodStart").addEventListener("change", (e) => {
-    if (!e.target.value) return;
-    S.draft.start = e.target.value; save(); render();
+    if (!e.target.value) { e.target.value = S.draft.start; return; }
+    S.draft.start = e.target.value;
+    if (S.draft.end < S.draft.start) { S.draft.end = addDays(S.draft.start, 6); toast("End date moved to " + longDate(S.draft.end) + ". Change it if needed."); }
+    save(); render();
+  });
+  $("periodEnd").addEventListener("change", (e) => {
+    if (!e.target.value) { e.target.value = S.draft.end; return; }
+    if (e.target.value < S.draft.start) { toast("The end date must be on or after the start date.", true); e.target.value = S.draft.end; return; }
+    if (dayCount(S.draft.start, e.target.value) > MAX_DAYS) { toast("The period can be at most " + MAX_DAYS + " days.", true); e.target.value = S.draft.end; return; }
+    S.draft.end = e.target.value; save(); render();
   });
   $("rateInput").addEventListener("input", (e) => {
     S.draft.rateStr = e.target.value.trim(); S.draft.rateSource = "Entered manually"; save();
@@ -203,9 +261,7 @@
     const e = S.employees.find((x) => x.id === inp.closest("tr").dataset.id); if (!e) return;
     const f = inp.dataset.f, v = inp.value.trim();
     if (f === "name") {
-      if (!v) { toast("Name cannot be empty.", true); inp.value = e.name; return; }
-      if (S.employees.some((x) => x !== e && norm(x.name) === norm(v))) { toast("Another employee already has that name.", true); inp.value = e.name; return; }
-      e.name = v;
+      renameEmployee(e.id, inp); return;
     } else {
       const c = C.parseMoney(v);
       if (c == null) { toast("Please enter a valid amount, e.g. 4.00", true); inp.value = ((f === "rate" ? e.rateCents : e.bankCents) / 100).toFixed(2); return; }
@@ -232,29 +288,88 @@
   });
 
   /* ================= timesheet ================= */
-  function renderTimesheet() {
-    const t = $("tsTable"), emps = active();
-    if (!emps.length) { t.innerHTML = '<tr><td class="muted">No active employees. Add them in the Employees tab.</td></tr>'; return; }
-    let head = "<tr><th>Employee</th>";
-    for (let i = 0; i < 7; i++) {
-      const d = fromISO(addDays(S.draft.start, i));
-      head += "<th>" + DAY_NAMES[d.getDay()] + '<br><span class="muted small">' + MONTHS[d.getMonth()].slice(0, 3) + " " + d.getDate() + "</span></th>";
+  // Three ways to enter hours: "daily" (hours per day, total is added up), "total" (one total per
+  // employee), or "import" (Excel/CSV). Payroll uses whichever of daily/total was chosen last.
+  let tsView = S.draft.mode;
+  function setView(v) {
+    if (v === "total" && S.draft.mode !== "total") {
+      // first time switching: copy each employee's daily sum so nothing has to be retyped
+      active().forEach((e) => {
+        if (S.draft.totals[e.id] == null) { const s = rowSeconds(hoursOf(e.id)); if (s > 0) S.draft.totals[e.id] = C.fmtDuration(s); }
+      });
     }
-    head += '<th class="num">Weekly Total</th></tr>';
+    tsView = v;
+    if (v === "daily" || v === "total") S.draft.mode = v;
+    save(); renderTimesheet();
+  }
+  document.querySelectorAll("#tsMode button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+
+  function renderTimesheet() {
+    document.querySelectorAll("#tsMode button").forEach((b) => b.classList.toggle("active", b.dataset.view === tsView));
+    $("tsImport").hidden = tsView !== "import";
+    $("tsTableWrap").hidden = tsView === "import";
+    $("tsHint").innerHTML = tsView === "daily"
+      ? "Type the hours for each day as <strong>HH:MM:SS</strong> (for example 7:45:30). You can also type 8 or 7.5 for plain hours. The total is added up for you."
+      : tsView === "total"
+        ? "Type each employee's <strong>total hours</strong> for the whole period as HH:MM:SS (for example 45:30:00), or plain hours like 45.5."
+        : "Choose an Excel or CSV file. Your daily or total hours are filled in automatically.";
+    $("tsUsing").textContent = tsView === "import" ? "" : "Payroll is using: " + (S.draft.mode === "total" ? "the TOTAL hours typed below." : "the DAILY hours below (added up).");
+    if (tsView === "import") { $("tsOutside").textContent = ""; return; }
+    if (tsView === "total") return renderTotalsTable();
+    const t = $("tsTable"), emps = active();
+    t.className = "grid-table ts";
+    if (!emps.length) { t.innerHTML = '<tr><td class="muted">No active employees. Add them in the Employees tab.</td></tr>'; return; }
+    const days = periodDays();
+    if (!days.length) { t.innerHTML = '<tr><td class="warn">' + esc(periodError()) + " Pick the start and end dates at the top.</td></tr>"; return; }
+    let head = "<tr><th>Employee</th>";
+    days.forEach((iso) => {
+      const d = fromISO(iso);
+      head += "<th>" + DAY_NAMES[d.getDay()] + '<br><span class="muted small">' + MONTHS[d.getMonth()].slice(0, 3) + " " + d.getDate() + "</span></th>";
+    });
+    head += '<th class="num">Period Total</th></tr>';
     const body = emps.map((e) => {
       const h = hoursOf(e.id);
-      return '<tr data-id="' + e.id + '"><td class="name">' + esc(e.name) + "</td>" +
-        h.map((v, i) => { const p = C.parseDuration(v); return '<td><input data-i="' + i + '" value="' + esc(v) + '" placeholder="0:00:00"' + (p.ok ? "" : ' class="invalid" title="' + esc(p.error) + '"') + "></td>"; }).join("") +
+      return '<tr data-id="' + e.id + '"><td class="name"><input data-f="name" value="' + esc(e.name) + '" aria-label="Employee name"></td>' +
+        days.map((d) => { const v = h[d] || "", p = C.parseDuration(v); return '<td><input data-d="' + d + '" value="' + esc(v) + '" placeholder="0:00:00"' + (p.ok ? "" : ' class="invalid" title="' + esc(p.error) + '"') + "></td>"; }).join("") +
         '<td class="num total-cell">' + C.fmtDuration(rowSeconds(h)) + "</td></tr>";
     }).join("");
     const tot = emps.reduce((a, e) => a + rowSeconds(hoursOf(e.id)), 0);
-    t.innerHTML = head + body + '<tr class="total"><td>TOTAL</td><td colspan="7"></td><td class="num" id="tsGrand">' + C.fmtDuration(tot) + "</td></tr>";
+    t.innerHTML = head + body + '<tr class="total"><td>TOTAL</td><td colspan="' + days.length + '"></td><td class="num" id="tsGrand">' + C.fmtDuration(tot) + "</td></tr>";
+    const outside = emps.reduce((a, e) => a + Object.keys(hoursOf(e.id)).filter((d) => h_has(hoursOf(e.id)[d]) && days.indexOf(d) < 0).length, 0);
+    $("tsOutside").textContent = outside ? outside + " hour entr" + (outside === 1 ? "y is" : "ies are") + " saved for dates outside this period and are NOT counted. Change the dates to include them." : "";
   }
-  const rowSeconds = (h) => h.reduce((a, v) => { const p = C.parseDuration(v); return a + (p.ok ? p.seconds : 0); }, 0);
+  const h_has = (v) => String(v || "").trim() !== "";
+
+  // "Total hours" view: one box per employee.
+  function renderTotalsTable() {
+    const t = $("tsTable"), emps = active();
+    $("tsOutside").textContent = "";
+    if (!emps.length) { t.innerHTML = '<tr><td class="muted">No active employees. Add them in the Employees tab.</td></tr>'; return; }
+    const secs = (id) => { const p = C.parseDuration(S.draft.totals[id]); return p.ok ? p.seconds : 0; };
+    t.className = "grid-table ts totals";
+    t.innerHTML = '<tr><th>Employee</th><th>Total hours (HH:MM:SS)</th></tr>' +
+      emps.map((e) => {
+        const v = S.draft.totals[e.id] || "", p = C.parseDuration(v);
+        return '<tr data-id="' + e.id + '"><td class="name"><input data-f="name" value="' + esc(e.name) + '" aria-label="Employee name"></td>' +
+          '<td><input data-t="1" value="' + esc(v) + '" placeholder="0:00:00" inputmode="text"' + (p.ok ? "" : ' class="invalid" title="' + esc(p.error) + '"') + "></td></tr>";
+      }).join("") +
+      '<tr class="total"><td>TOTAL</td><td class="num" style="text-align:left" id="tsGrand">' + C.fmtDuration(emps.reduce((a, e) => a + secs(e.id), 0)) + "</td></tr>";
+  }
+  function rowSeconds(h) {
+    return periodDays().reduce((a, d) => { const p = C.parseDuration(h[d]); return a + (p.ok ? p.seconds : 0); }, 0);
+  }
   $("tsTable").addEventListener("input", (ev) => {
-    const inp = ev.target; if (inp.dataset.i == null) return;
+    const inp = ev.target;
+    if (inp.dataset.t != null) {                       // "Total hours" box
+      const id = inp.closest("tr").dataset.id, v = inp.value.trim(), p = C.parseDuration(v);
+      if (v) S.draft.totals[id] = v; else delete S.draft.totals[id];
+      inp.classList.toggle("invalid", !p.ok); inp.title = p.ok ? "" : p.error;
+      $("tsGrand").textContent = C.fmtDuration(active().reduce((a, e) => { const q = C.parseDuration(S.draft.totals[e.id]); return a + (q.ok ? q.seconds : 0); }, 0));
+      save(); return;
+    }
+    if (inp.dataset.d == null) return;
     const tr = inp.closest("tr"), h = hoursOf(tr.dataset.id);
-    h[+inp.dataset.i] = inp.value.trim();
+    if (inp.value.trim()) h[inp.dataset.d] = inp.value.trim(); else delete h[inp.dataset.d];
     const p = C.parseDuration(inp.value);
     inp.classList.toggle("invalid", !p.ok); inp.title = p.ok ? "" : p.error;
     tr.querySelector(".total-cell").textContent = C.fmtDuration(rowSeconds(h));
@@ -262,14 +377,21 @@
     save();
   });
   $("tsTable").addEventListener("change", (ev) => {
+    const inp = ev.target;
+    if (inp.dataset.f === "name") { renameEmployee(inp.closest("tr").dataset.id, inp); return; }
+    if (inp.dataset.t != null) {                       // tidy a total into HH:MM:SS
+      const p = C.parseDuration(inp.value);
+      if (p.ok && inp.value.trim()) { inp.value = C.fmtDuration(p.seconds); S.draft.totals[inp.closest("tr").dataset.id] = inp.value; save(); }
+      return;
+    }
     // tidy a valid entry into HH:MM:SS when leaving the box
-    const inp = ev.target; if (inp.dataset.i == null || !inp.value.trim()) return;
+    if (inp.dataset.d == null || !inp.value.trim()) return;
     const p = C.parseDuration(inp.value);
-    if (p.ok) { inp.value = C.fmtDuration(p.seconds); hoursOf(inp.closest("tr").dataset.id)[+inp.dataset.i] = inp.value; save(); }
+    if (p.ok) { inp.value = C.fmtDuration(p.seconds); hoursOf(inp.closest("tr").dataset.id)[inp.dataset.d] = inp.value; save(); }
   });
   $("clearHours").addEventListener("click", () => {
-    if (!confirm("Clear all hours for this week? Saved payrolls in History are not affected.")) return;
-    S.draft.hours = {}; save(); renderTimesheet(); $("importReport").innerHTML = ""; toast("Hours cleared.");
+    if (!confirm("Clear ALL hours (daily and total) for this period? Saved payrolls in History are not affected.")) return;
+    S.draft.hours = {}; S.draft.totals = {}; save(); renderTimesheet(); $("importReport").innerHTML = ""; $("goTs").hidden = true; toast("Hours cleared.");
   });
 
   /* ---------- import Excel / CSV ---------- */
@@ -308,15 +430,27 @@
       for (let c = range.s.c; c <= range.e.c; c++) if (/employee|name/i.test(text(r, c))) { hr = r; nameCol = c; break; }
     if (hr < 0) return toast('No "Employee" column found in the file.', true);
 
-    const dayCols = {}; let totalCol = -1;
+    // Map each column to a date in the chosen period. Date headers (12/14/2026, Dec 14) are exact;
+    // weekday headers (Monday...) use the FIRST matching day of the period.
+    const days = periodDays();
+    if (!days.length) return toast("Choose valid start and end dates first.", true);
+    const dayCols = {}, skipped = []; let totalCol = -1;
+    const WD = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
     for (let c = range.s.c; c <= range.e.c; c++) {
-      const h = text(hr, c).toLowerCase();
-      const di = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"].findIndex((d) => h.startsWith(d));
-      if (di >= 0) dayCols[(di - S.settings.weekStart + 7) % 7] = c;
-      else if (/total/.test(h)) totalCol = c;
+      if (c === nameCol) continue;
+      const label = text(hr, c), low = label.toLowerCase();
+      if (!label) continue;
+      if (/total/.test(low)) { totalCol = c; continue; }
+      let iso = headerDate(get(hr, c), days);
+      if (!iso) {
+        const di = WD.findIndex((d) => low.startsWith(d));
+        if (di >= 0) iso = days.find((d) => fromISO(d).getDay() === di && dayCols[d] == null) || null;
+        if (di >= 0 && !iso) { skipped.push(label + " (no free " + DAY_NAMES[di] + " in the period)"); continue; }
+      } else if (days.indexOf(iso) < 0) { skipped.push(label + " (outside the selected dates)"); continue; }
+      if (iso) { if (dayCols[iso] != null) skipped.push(label + " (duplicate date)"); else dayCols[iso] = c; }
     }
     const useDays = Object.keys(dayCols).length > 0;
-    if (!useDays && totalCol < 0) return toast("No day columns (Monday...Sunday) or Total column found.", true);
+    if (!useDays && totalCol < 0) return toast("No day columns (dates or Monday...Sunday) or Total column found.", true);
 
     const found = [], unknown = [], inactive = [], dupes = [], badCells = [], seen = new Set();
     for (let r = hr + 1; r <= range.e.r; r++) {
@@ -327,36 +461,78 @@
       if (!emp.active) { inactive.push(emp.name); continue; }
       if (seen.has(emp.id)) { dupes.push(emp.name); continue; }
       seen.add(emp.id);
-      const hours = ["", "", "", "", "", "", ""];
+      const hours = {}; let totalStr = null;
       if (useDays) {
-        for (let i = 0; i < 7; i++) {
-          if (dayCols[i] == null) continue;
-          const p = cellSeconds(get(r, dayCols[i]));
-          if (!p.ok) { badCells.push(emp.name + " " + DAY_NAMES[(S.settings.weekStart + i) % 7]); continue; }
-          hours[i] = p.seconds ? C.fmtDuration(p.seconds) : "";
-        }
+        Object.keys(dayCols).forEach((iso) => {
+          const p = cellSeconds(get(r, dayCols[iso]));
+          if (!p.ok) { badCells.push(emp.name + " " + shortDay(iso)); return; }
+          if (p.seconds) hours[iso] = C.fmtDuration(p.seconds);
+        });
       } else {
         const p = cellSeconds(get(r, totalCol));
-        if (!p.ok) badCells.push(emp.name + " total"); else hours[0] = p.seconds ? C.fmtDuration(p.seconds) : "";
+        if (!p.ok) badCells.push(emp.name + " total"); else totalStr = C.fmtDuration(p.seconds);
       }
-      found.push({ emp, hours });
+      found.push({ emp, hours, totalStr });
     }
     if (!found.length) {
       $("importReport").innerHTML = '<p class="warn">No matching employees found.</p>' + listHtml("Unknown names (not imported)", unknown);
       return;
     }
-    if (!confirm("Import hours for " + found.length + " employee(s)? This replaces their current hours for this week.")) return;
-    found.forEach((f) => (S.draft.hours[f.emp.id] = f.hours));
+    if (!confirm("Import " + (useDays ? "daily" : "total") + " hours for " + found.length + " employee(s)? This replaces their current " + (useDays ? "daily" : "total") + " hours for this period.")) return;
+    if (useDays) { found.forEach((f) => (S.draft.hours[f.emp.id] = f.hours)); S.draft.mode = "daily"; }
+    else { found.forEach((f) => { if (f.totalStr != null) S.draft.totals[f.emp.id] = f.totalStr; }); S.draft.mode = "total"; }
     save(); renderTimesheet();
+    $("goTs").hidden = false; $("goTs").textContent = useDays ? "Open the daily timesheet" : "Open the total hours";
     $("importReport").innerHTML = "<p><strong>Imported " + found.length + " employee(s).</strong>" +
-      (useDays ? "" : " The file only had weekly totals, so each total was placed in the first day.") + "</p>" +
+      (useDays ? " Payroll is now using the daily hours." : " The file only had totals, so they went into Total hours. Payroll is now using the total hours.") + "</p>" +
       listHtml("Unknown names, NOT imported. Add them in Employees first, or check the spelling", unknown) +
       listHtml("Inactive employees, NOT imported", inactive) +
       listHtml("Duplicate rows, only the first was used", dupes) +
+      listHtml("Columns skipped", skipped) +
       listHtml("Unreadable time values (left blank)", badCells);
     toast("Imported " + found.length + " employee(s).");
   }
+  $("goTs").addEventListener("click", () => setView(S.draft.mode));
   const listHtml = (title, arr) => arr.length ? '<p class="warn">' + esc(title) + ": " + arr.map(esc).join(", ") + "</p>" : "";
+
+  // Read a column header as a date. Returns YYYY-MM-DD or null.
+  function headerDate(cell, days) {
+    if (!cell) return null;
+    const yrs = [S.draft.start.slice(0, 4), S.draft.end.slice(0, 4)];
+    const mk = (y, m, d) => (m >= 1 && m <= 12 && d >= 1 && d <= 31 ? y + "-" + pad(m) + "-" + pad(d) : null);
+    if (cell.t === "d" && cell.v instanceof Date) return toISO(cell.v);
+    if (cell.t === "n" && window.XLSX && XLSX.SSF && cell.z && XLSX.SSF.is_date(cell.z)) {
+      const o = XLSX.SSF.parse_date_code(cell.v); return o ? mk(o.y, o.m, o.d) : null;
+    }
+    const s = String(cell.w != null ? cell.w : cell.v).trim();
+    let m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return mk(+m[1], +m[2], +m[3]);
+    m = s.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/);       // month/day[/year]
+    if (m) {
+      const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null;
+      for (const yy of y ? [y] : yrs) { const iso = mk(+yy, +m[1], +m[2]); if (iso && (!days || days.indexOf(iso) >= 0)) return iso; }
+      return mk(y || +yrs[0], +m[1], +m[2]);
+    }
+    m = s.match(/([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:\D+(\d{4}))?/);  // Dec 14 / December 14, 2026
+    if (m) {
+      const mi = MONTHS.findIndex((n) => n.toLowerCase().startsWith(m[1].toLowerCase().slice(0, 3)));
+      if (mi >= 0) {
+        const y = m[3] ? +m[3] : null;
+        for (const yy of y ? [y] : yrs) { const iso = mk(+yy, mi + 1, +m[2]); if (iso && (!days || days.indexOf(iso) >= 0)) return iso; }
+        return mk(y || +yrs[0], mi + 1, +m[2]);
+      }
+    }
+    return null;
+  }
+
+  // Shared by the Employees tab and the Timesheet name boxes.
+  function renameEmployee(id, inp) {
+    const e = S.employees.find((x) => x.id === id); if (!e) return;
+    const v = inp.value.trim();
+    if (!v) { toast("Name cannot be empty.", true); inp.value = e.name; return; }
+    if (S.employees.some((x) => x !== e && norm(x.name) === norm(v))) { toast("Another employee already has that name.", true); inp.value = e.name; return; }
+    e.name = v; save(); toast("Saved " + e.name + ".");
+  }
 
   /* ================= payroll table ================= */
   function payTableHtml(rows, totals) {
@@ -376,6 +552,7 @@
   }
   function problemList(cur) {
     const p = [];
+    if (cur.periodErr) p.push(cur.periodErr);
     if (cur.invalid.length) p.push("Fix these time entries in the Timesheet: " + cur.invalid.join(", "));
     if (!cur.rate4) p.push("Enter a valid exchange rate at the top.");
     return p.concat(cur.errors);
@@ -414,12 +591,21 @@
       '<p style="font-size:9.5pt;margin-top:12px;"><strong>Exchange rate used:</strong> 1 USD = ₱' + (r4 ? C.fmtRate(r4) : "—") + "</p>" +
       '<p style="font-size:9pt;color:#5c6880;margin:4px 0;">PHP conversion is based on the administrator\'s selected exchange rate. Actual Wise conversion rates and received amounts may vary.</p></div>';
   }
+  function drawInvoice() {
+    const custom = (S.draft.invoiceNo || "").trim();
+    $("invoicePreview").innerHTML = invoiceHtml(snapshot(current(), custom || autoInvoiceNo() + " (assigned when saved)"));
+  }
   function renderInvoice() {
     $("invoiceDate").value = S.draft.invoiceDate;
-    const cur = current();
-    $("invoicePreview").innerHTML = invoiceHtml(snapshot(cur, nextInvoiceNo() + " (assigned when saved)"));
+    $("iCompany").value = S.settings.company; $("iClient").value = S.settings.client;
+    $("iNo").value = S.draft.invoiceNo || ""; $("iNo").placeholder = autoInvoiceNo() + " (automatic)";
+    drawInvoice();
   }
-  $("invoiceDate").addEventListener("change", (e) => { S.draft.invoiceDate = e.target.value || toISO(new Date()); save(); renderInvoice(); });
+  // Editable invoice details (company and bill-to are shared with the Settings tab)
+  $("iCompany").addEventListener("input", (e) => { S.settings.company = e.target.value; save(); drawInvoice(); });
+  $("iClient").addEventListener("input", (e) => { S.settings.client = e.target.value; save(); drawInvoice(); });
+  $("iNo").addEventListener("input", (e) => { S.draft.invoiceNo = e.target.value; save(); drawInvoice(); });
+  $("invoiceDate").addEventListener("change", (e) => { S.draft.invoiceDate = e.target.value || toISO(new Date()); save(); drawInvoice(); });
 
   /* ================= save payroll ================= */
   function savePayroll() {
@@ -428,14 +614,20 @@
     if (problems.length) { alert("Cannot save yet:\n\n" + problems.join("\n")); return; }
     if (!cur.rows.length) { alert("There are no active employees."); return; }
     if (cur.totals.seconds === 0 && !confirm("All hours are zero. Save anyway?")) return;
-    const same = S.history.filter((h) => h.start === S.draft.start);
-    if (same.length && !confirm("This week was already saved as " + same.map((h) => h.invoiceNo).join(", ") + ".\n\nSave a NEW separate record? (The old one is kept.)")) return;
-    const snap = snapshot(cur, nextInvoiceNo());
-    S.history.push(snap); S.settings.nextNo++; save();
+    const same = S.history.filter((h) => h.start === S.draft.start && h.end === S.draft.end);
+    if (same.length && !confirm("This period was already saved as " + same.map((h) => h.invoiceNo).join(", ") + ".\n\nSave a NEW separate record? (The old one is kept.)")) return;
+    const customNo = (S.draft.invoiceNo || "").trim(), invNo = nextInvoiceNo();
+    if (S.history.some((h) => h.invoiceNo === invNo) && !confirm("Invoice number " + invNo + " is already used by a saved payroll. Use it anyway?")) return;
+    const snap = snapshot(cur, invNo);
+    S.history.push(snap);
+    if (!customNo) S.settings.nextNo++;       // automatic numbers count up; typed numbers do not
+    save();
     toast("Saved payroll " + snap.invoiceNo + ".");
     render();
-    if (confirm("Saved as " + snap.invoiceNo + ".\n\nStart the next week now? (Hours will be cleared and the dates move forward one week.)")) {
-      S.draft.start = addDays(S.draft.start, 7); S.draft.hours = {}; S.draft.invoiceDate = toISO(new Date()); save(); render();
+    const len = dayCount(S.draft.start, S.draft.end);
+    if (confirm("Saved as " + snap.invoiceNo + ".\n\nStart the next period now? (Hours are cleared. The new dates follow on right after " + longDate(S.draft.end) + ", with the same length of " + len + " day" + (len === 1 ? "" : "s") + ". You can change them.)")) {
+      S.draft.start = addDays(S.draft.end, 1); S.draft.end = addDays(S.draft.start, len - 1);
+      S.draft.hours = {}; S.draft.totals = {}; S.draft.invoiceDate = toISO(new Date()); S.draft.invoiceNo = ""; save(); render();
     }
   }
   document.querySelectorAll(".js-save").forEach((b) => b.addEventListener("click", savePayroll));
@@ -550,7 +742,7 @@
     const ws = parseInt($("sWeekStart").value, 10);
     const weekChanged = ws !== S.settings.weekStart;
     Object.assign(S.settings, { company: $("sCompany").value.trim(), client: $("sClient").value.trim(), prefix: $("sPrefix").value.trim() || "INV", nextNo: no, weekStart: ws, bankCents: bank, rate4: rate });
-    if (weekChanged && confirm("Move the current week to start on " + DAY_NAMES[ws] + "?")) S.draft.start = defaultStart();
+    if (weekChanged && confirm("Move the current dates to the week starting on " + DAY_NAMES[ws] + "? (Your typed hours stay saved.)")) { S.draft.start = defaultStart(); S.draft.end = addDays(S.draft.start, 6); }
     save(); setMsg("settingsMsg", "Settings saved.", true); renderPeriodBar();
   });
   $("exportBackup").addEventListener("click", () => {
@@ -564,16 +756,17 @@
       const j = JSON.parse(await f.text()), d = j.data || j;
       if (!Array.isArray(d.employees)) throw new Error("This is not a payroll backup file.");
       if (!confirm("Replace ALL data in this browser with the backup (" + d.employees.length + " employees, " + (d.history || []).length + " saved payrolls)?")) return;
-      const base = defaults();
-      S = { ...base, ...d, settings: { ...base.settings, ...d.settings }, draft: { ...base.draft, ...d.draft }, history: d.history || [] };
+      S = normalize(d); tsView = S.draft.mode;
       if (!S.draft.start) S.draft.start = defaultStart();
+      if (!S.draft.end) S.draft.end = addDays(S.draft.start, 6);
+      if (!S.draft.invoiceDate) S.draft.invoiceDate = toISO(new Date());
       save(); render(); toast("Backup imported.");
     } catch (e) { toast("Import failed: " + e.message, true); }
   });
   $("resetAll").addEventListener("click", () => {
     if (!confirm("Delete ALL employees, hours and payroll history in this browser?")) return;
     if (!confirm("Are you sure? Download a backup first if you might need it. This cannot be undone.")) return;
-    S = defaults(); S.draft.start = defaultStart(); S.draft.invoiceDate = toISO(new Date()); save(); render(); toast("All data deleted.");
+    S = defaults(); tsView = "daily"; S.draft.start = defaultStart(); S.draft.end = addDays(S.draft.start, 6); S.draft.invoiceDate = toISO(new Date()); save(); render(); toast("All data deleted.");
   });
 
   render("dashboard");
