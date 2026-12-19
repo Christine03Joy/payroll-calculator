@@ -4,13 +4,23 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Payroll &amp; Wise Invoice Calculator</title>
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
+<script>
+  // Apply the saved theme before the page paints (no flash). ?theme=night|day works for testing.
+  (function(){var q=(location.search.match(/theme=(day|night)/)||[])[1],s=null;
+  try{s=localStorage.getItem("payrollTheme")}catch(e){}
+  document.documentElement.setAttribute("data-theme",q||s||"day");})();
+</script>
 </head>
 <body>
+<div class="bg" id="bg" aria-hidden="true"></div>
 <header>
   <div class="top">
     <h1>Payroll &amp; Invoice Calculator</h1>
-    <span id="toast" class="toast" role="status" aria-live="polite"></span>
+    <div class="top-right">
+      <span id="toast" class="toast" role="status" aria-live="polite"></span>
+      <button id="themeBtn" class="theme-btn" type="button" aria-label="Switch between day and night mode">Night mode</button>
+    </div>
   </div>
   <nav id="nav">
     <button class="tab active" data-tab="dashboard">Dashboard</button>
@@ -178,7 +188,8 @@
 
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/html2pdf.bundle.min.js"></script>
-<script src="calc.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="calc.js?v=2"></script>
+<script src="theme.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
