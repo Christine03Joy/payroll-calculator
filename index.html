@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payroll &amp; Wise Invoice Calculator</title>
+<link rel="stylesheet" href="style.css?v=2">
+<script>
+  // Apply the saved theme before the page paints (no flash). ?theme=night|day works for testing.
+  (function(){var q=(location.search.match(/theme=(day|night)/)||[])[1],s=null;
+  try{s=localStorage.getItem("payrollTheme")}catch(e){}
+  document.documentElement.setAttribute("data-theme",q||s||"day");})();
+</script>
+</head>
+<body>
+<div class="bg" id="bg" aria-hidden="true"></div>
+<header>
+  <div class="top">
+    <h1>Payroll &amp; Invoice Calculator</h1>
+    <div class="top-right">
+      <span id="toast" class="toast" role="status" aria-live="polite"></span>
+      <button id="themeBtn" class="theme-btn" type="button" aria-label="Switch between day and night mode">Night mode</button>
+    </div>
+  </div>
+  <nav id="nav">
+    <button class="tab active" data-tab="dashboard">Dashboard</button>
+    <button class="tab" data-tab="employees">Employees</button>
+    <button class="tab" data-tab="timesheet">Weekly Timesheet</button>
+    <button class="tab" data-tab="payroll">Payroll Calculator</button>
+    <button class="tab" data-tab="invoice">Invoice Summary</button>
+    <button class="tab" data-tab="history">Payroll History</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+</header>
+
+<!-- Period + exchange rate bar (always visible) -->
+<section class="periodbar">
+  <div class="period">
+    <span class="muted small">Invoice period</span>
+    <strong id="periodLabel" class="period-label"></strong>
+  </div>
+  <label class="inline">Week starting
+    <input id="periodStart" type="date">
+  </label>
+  <label class="inline">Exchange rate (1 USD = ₱)
+    <input id="rateInput" type="text" inputmode="decimal" class="rate-input">
+  </label>
+  <button id="fetchRate" class="secondary small-btn" type="button">Get latest rate</button>
+  <span id="rateSource" class="muted small"></span>
+</section>
+
+<main>
+  <!-- DASHBOARD -->
+  <section id="tab-dashboard" class="panel active">
+    <div id="dashCards" class="cards"></div>
+    <div class="card">
+      <h2>Recent payrolls</h2>
+      <div id="dashHistory"></div>
+    </div>
+  </section>
+
+  <!-- EMPLOYEES -->
+  <section id="tab-employees" class="panel">
+    <div class="card">
+      <h2>Employees</h2>
+      <p class="muted">Edit a name, rate, or bank fee and click outside the box to save. Inactive employees are hidden from new payrolls but stay in history.</p>
+      <div class="table-wrap"><table class="grid-table" id="empTable"></table></div>
+      <p id="empEmpty" class="muted"></p>
+    </div>
+    <div class="card">
+      <h2>Add employee</h2>
+      <div class="form-row">
+        <label>Name<input id="newName" type="text" autocomplete="off"></label>
+        <label>Hourly rate (USD)<input id="newRate" type="text" inputmode="decimal" placeholder="e.g. 4.00"></label>
+        <label>Bank fee (USD)<input id="newBank" type="text" inputmode="decimal"></label>
+        <button id="addEmp" class="primary">Add employee</button>
+      </div>
+      <p id="addMsg" class="msg"></p>
+    </div>
+  </section>
+
+  <!-- TIMESHEET -->
+  <section id="tab-timesheet" class="panel">
+    <div class="card">
+      <div class="card-head">
+        <h2>Weekly Timesheet</h2>
+        <div class="actions">
+          <label class="secondary file-btn">Import Excel / CSV<input id="importFile" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+          <button id="clearHours" class="secondary">Clear hours</button>
+        </div>
+      </div>
+      <p class="muted">Type hours as <strong>HH:MM:SS</strong> (for example 7:45:30). You can also type 8 or 7.5 for plain hours.</p>
+      <div class="table-wrap"><table class="grid-table ts" id="tsTable"></table></div>
+      <div id="importReport" class="report"></div>
+    </div>
+  </section>
+
+  <!-- PAYROLL -->
+  <section id="tab-payroll" class="panel">
+    <div class="card">
+      <div class="card-head">
+        <h2>Payroll Calculator</h2>
+        <div class="actions">
+          <button id="calcBtn" class="secondary">Calculate</button>
+          <button class="primary js-save">Save Payroll</button>
+          <button class="secondary js-xlsx">Export Excel</button>
+          <button class="secondary js-csv">Export CSV</button>
+          <button class="secondary js-print">Print</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="grid-table money" id="payTable"></table></div>
+      <p id="checkMsg" class="msg"></p>
+      <p class="muted small">Employees receive their full Base Pay. The 3% Wise fee (from Base Pay only) and the bank fee are added on top and paid by the client.</p>
+    </div>
+  </section>
+
+  <!-- INVOICE -->
+  <section id="tab-invoice" class="panel">
+    <div class="card">
+      <div class="card-head">
+        <h2>Invoice Summary</h2>
+        <div class="actions">
+          <label class="inline">Invoice date <input id="invoiceDate" type="date"></label>
+          <button class="primary js-pdf">Download PDF</button>
+          <button class="secondary js-print">Print</button>
+          <button class="primary js-save">Save Payroll</button>
+          <button class="secondary js-xlsx">Excel</button>
+          <button class="secondary js-csv">CSV</button>
+        </div>
+      </div>
+      <div id="invoicePreview" class="paper"></div>
+    </div>
+  </section>
+
+  <!-- HISTORY -->
+  <section id="tab-history" class="panel">
+    <div class="card">
+      <h2>Payroll History</h2>
+      <p class="muted">Saved payrolls never change, even if you edit rates or bank fees later.</p>
+      <div class="table-wrap"><table class="grid-table" id="histTable"></table></div>
+    </div>
+    <div class="card" id="histViewCard" hidden>
+      <div class="card-head">
+        <h2 id="histViewTitle">Saved invoice</h2>
+        <div class="actions">
+          <button id="hPdf" class="primary">Download PDF</button>
+          <button id="hPrint" class="secondary">Print</button>
+          <button id="hXlsx" class="secondary">Excel</button>
+          <button id="hCsv" class="secondary">CSV</button>
+          <button id="hClose" class="secondary">Close</button>
+        </div>
+      </div>
+      <div id="histView" class="paper"></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="tab-settings" class="panel">
+    <div class="card">
+      <h2>Invoice details</h2>
+      <div class="form-grid">
+        <label>Company / business name<input id="sCompany" type="text"></label>
+        <label>Bill to (client name, optional)<input id="sClient" type="text"></label>
+        <label>Invoice number prefix<input id="sPrefix" type="text"></label>
+        <label>Next invoice number<input id="sNextNo" type="number" min="1" step="1"></label>
+        <label>Week starts on
+          <select id="sWeekStart"><option value="0">Sunday</option><option value="1">Monday</option><option value="6">Saturday</option></select>
+        </label>
+        <label>Default bank fee for new employees (USD)<input id="sBank" type="text" inputmode="decimal"></label>
+        <label>Default exchange rate (1 USD = ₱)<input id="sRate" type="text" inputmode="decimal"></label>
+      </div>
+      <div class="actions"><button id="saveSettings" class="primary">Save settings</button></div>
+      <p id="settingsMsg" class="msg"></p>
+    </div>
+    <div class="card">
+      <h2>Backup and moving to another device</h2>
+      <p class="muted">Your data is saved in this browser. Download a backup regularly. To use another computer or phone, open the app there and import the backup.</p>
+      <div class="actions">
+        <button id="exportBackup" class="primary">Download backup</button>
+        <label class="secondary file-btn">Import backup<input id="importBackup" type="file" accept=".json" hidden></label>
+        <button id="resetAll" class="danger">Delete all data</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="printArea" aria-hidden="true"></div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/html2pdf.bundle.min.js"></script>
+<script src="calc.js?v=2"></script>
+<script src="theme.js?v=2"></script>
+<script src="app.js?v=2"></script>
+</body>
+</html>

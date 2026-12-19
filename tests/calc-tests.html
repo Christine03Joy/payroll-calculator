@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Payroll calc tests</title></head>
+<body>
+<pre id="res">running...</pre>
+<script src="../calc.js"></script>
+<script>
+(function () {
+  const C = window.PayCalc, out = [];
+  let pass = 0, fail = 0;
+  function eq(label, got, want) {
+    if (got === want) { pass++; out.push("PASS  " + label + " = " + got); }
+    else { fail++; out.push("FAIL  " + label + ": got " + got + ", expected " + want); }
+  }
+  const emp = (time, rate, bank) => C.calcEmployee({ seconds: C.parseDuration(time).seconds, rateCents: C.parseMoney(rate), bankCents: C.parseMoney(bank) });
+  const rate = C.parseRate("63.90");
+
+  // Test 1: standard employee
+  let r = emp("10:00:00", "5", "0.61");
+  eq("T1 base", C.fmtUSD(r.baseCents), "$50.00");
+  eq("T1 wise", C.fmtUSD(r.wiseCents), "$1.50");
+  eq("T1 bank", C.fmtUSD(r.bankCents), "$0.61");
+  eq("T1 client", C.fmtUSD(r.clientCents), "$52.11");
+  eq("T1 base PHP", C.fmtPHP(C.toPhp(r.baseCents, rate)), "₱3,195.00");
+  eq("T1 client PHP", C.fmtPHP(C.toPhp(r.clientCents, rate)), "₱3,329.83");
+
+  // Test 2: seconds
+  r = emp("22:38:04", "4", "0.61");
+  eq("T2 decimal hours", r.decimalHours.toFixed(6), "22.634444");
+  eq("T2 base", C.fmtUSD(r.baseCents), "$90.54");
+  eq("T2 wise", C.fmtUSD(r.wiseCents), "$2.72");
+  eq("T2 bank", C.fmtUSD(r.bankCents), "$0.61");
+  eq("T2 client", C.fmtUSD(r.clientCents), "$93.87");
+
+  // Test 3: zero hours
+  r = emp("00:00:00", "4", "0.61");
+  eq("T3 base", C.fmtUSD(r.baseCents), "$0.00");
+  eq("T3 wise", C.fmtUSD(r.wiseCents), "$0.00");
+  eq("T3 bank", C.fmtUSD(r.bankCents), "$0.00");
+  eq("T3 client", C.fmtUSD(r.clientCents), "$0.00");
+
+  // Test 4: full payroll, fees rounded individually
+  const rows = [
+    emp("10:00:00", "5", "0.61"), emp("22:38:04", "4", "0.61"), emp("0:0:0", "4", "0.61"),
+    emp("15:20:33", "4", "0.61"), emp("7:59:59", "5", "0.61"), emp("0:00:01", "4", "0.61"),
+  ];
+  const t = C.calcTotals(rows);
+  const sum = (k) => rows.reduce((a, x) => a + x[k], 0);
+  eq("T4 total wise = sum of rows", t.wiseCents, sum("wiseCents"));
+  eq("T4 total client = sum of rows", t.clientCents, sum("clientCents"));
+  eq("T4 total base = sum of rows", t.baseCents, sum("baseCents"));
+  eq("T4 total seconds", C.fmtDuration(t.seconds), "55:58:37");
+  eq("T4 1-second worker: no bank fee", rows[5].bankCents, 0);
+  eq("T4 validate() finds no problems", C.validate(rows, t).length, 0);
+  eq("T4 client = base + wise + bank", t.clientCents, t.baseCents + t.wiseCents + t.bankCents);
+
+  // PHP summary example from the spec
+  eq("PHP base 385.90", C.fmtPHP(C.toPhp(38590, rate)), "₱24,659.01");
+  eq("PHP wise 11.57", C.fmtPHP(C.toPhp(1157, rate)), "₱739.32");
+  eq("PHP bank 3.05", C.fmtPHP(C.toPhp(305, rate)), "₱194.90");
+  eq("PHP client 400.52", C.fmtPHP(C.toPhp(40052, rate)), "₱25,593.23");
+
+  // Parsing
+  eq("parse 8:30", C.parseDuration("8:30").seconds, 30600);
+  eq("parse 7.5 hours", C.parseDuration("7.5").seconds, 27000);
+  eq("parse bad 8:75 rejected", C.parseDuration("8:75").ok, false);
+  eq("parse money $4.005", C.parseMoney("$4.005"), 401);
+  eq("rate format", C.fmtRate(rate), "63.90");
+
+  out.unshift((fail === 0 ? "ALL PASSED" : "FAILURES: " + fail) + " (" + pass + " passed)");
+  document.getElementById("res").textContent = out.join("\n");
+})();
+</script>
+</body></html>
