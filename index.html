@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Payroll &amp; Wise Invoice Calculator</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script>
   // Apply the saved theme before the page paints (no flash). ?theme=night|day works for testing.
   (function(){var q=(location.search.match(/theme=(day|night)/)||[])[1],s=null;
@@ -86,16 +86,25 @@
   <section id="tab-timesheet" class="panel">
     <div class="card">
       <div class="card-head">
-        <h2>Weekly Timesheet</h2>
-        <div class="actions">
-          <label class="secondary file-btn">Import Excel / CSV<input id="importFile" type="file" accept=".xlsx,.xls,.csv" hidden></label>
-          <button id="clearHours" class="secondary">Clear hours</button>
-        </div>
+        <h2>Timesheet</h2>
+        <button id="clearHours" class="secondary">Clear hours</button>
       </div>
-      <p class="muted">Type hours as <strong>HH:MM:SS</strong> (for example 7:45:30). You can also type 8 or 7.5 for plain hours.</p>
-      <div class="table-wrap"><table class="grid-table ts" id="tsTable"></table></div>
+      <p class="muted small" style="margin:0 0 6px">How do you want to enter the hours?</p>
+      <div class="seg" id="tsMode" role="group" aria-label="How to enter hours">
+        <button type="button" data-view="daily">Daily hours</button>
+        <button type="button" data-view="total">Total hours</button>
+        <button type="button" data-view="import">Import Excel / CSV</button>
+      </div>
+      <p id="tsHint" class="muted"></p>
+      <p id="tsUsing" class="using"></p>
+      <div id="tsTableWrap" class="table-wrap"><table class="grid-table ts" id="tsTable"></table></div>
       <p id="tsOutside" class="warn small"></p>
+      <div id="tsImport" hidden>
+        <label class="primary file-btn">Choose Excel / CSV file<input id="importFile" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+        <p class="muted small">The file needs an <strong>Employee</strong> column. Then either day columns (dates like 12/14/2026, or Monday...Sunday) for daily hours, or a <strong>Total</strong> column for total hours. Names must match the Employees tab.</p>
+      </div>
       <div id="importReport" class="report"></div>
+      <button id="goTs" class="secondary" type="button" hidden>Open the timesheet</button>
     </div>
   </section>
 
@@ -198,8 +207,8 @@
 
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/html2pdf.bundle.min.js"></script>
-<script src="calc.js?v=4"></script>
-<script src="theme.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="calc.js?v=5"></script>
+<script src="theme.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

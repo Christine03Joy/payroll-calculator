@@ -11,7 +11,7 @@
     return {
       employees: [],
       settings: { company: "", client: "", prefix: "INV", nextNo: 1, weekStart: 0, bankCents: 61, rate4: 639000 },
-      draft: { start: "", end: "", hours: {}, rateStr: "63.90", rateSource: "", invoiceDate: "", invoiceNo: "" },
+      draft: { start: "", end: "", mode: "daily", hours: {}, totals: {}, rateStr: "63.90", rateSource: "", invoiceDate: "", invoiceNo: "" },
       history: [],
     };
   }
@@ -21,6 +21,8 @@
     const base = defaults();
     const s = { ...base, ...d, settings: { ...base.settings, ...d.settings }, draft: { ...base.draft, ...d.draft }, history: d.history || [] };
     if (!s.draft.hours || typeof s.draft.hours !== "object") s.draft.hours = {};
+    if (!s.draft.totals || typeof s.draft.totals !== "object") s.draft.totals = {};
+    if (s.draft.mode !== "total") s.draft.mode = "daily";
     if (s.draft.start && !s.draft.end) s.draft.end = addDaysISO(s.draft.start, 6);
     Object.keys(s.draft.hours).forEach((id) => {
       const h = s.draft.hours[id];
@@ -104,11 +106,16 @@
     const rows = [], invalid = [], days = periodDays();
     active().forEach((e) => {
       let seconds = 0;
-      const h = hoursOf(e.id);
-      days.forEach((d) => {
-        const p = C.parseDuration(h[d]);
-        if (p.ok) seconds += p.seconds; else invalid.push(e.name + " (" + shortDay(d) + ")");
-      });
+      if (S.draft.mode === "total") {                       // one total typed per employee
+        const p = C.parseDuration(S.draft.totals[e.id]);
+        if (p.ok) seconds = p.seconds; else invalid.push(e.name + " (total hours)");
+      } else {                                              // sum of the daily hours
+        const h = hoursOf(e.id);
+        days.forEach((d) => {
+          const p = C.parseDuration(h[d]);
+          if (p.ok) seconds += p.seconds; else invalid.push(e.name + " (" + shortDay(d) + ")");
+        });
+      }
       const r = C.calcEmployee({ seconds, rateCents: e.rateCents, bankCents: e.bankCents });
       r.name = e.name; r.id = e.id; rows.push(r);
     });
@@ -281,8 +288,36 @@
   });
 
   /* ================= timesheet ================= */
+  // Three ways to enter hours: "daily" (hours per day, total is added up), "total" (one total per
+  // employee), or "import" (Excel/CSV). Payroll uses whichever of daily/total was chosen last.
+  let tsView = S.draft.mode;
+  function setView(v) {
+    if (v === "total" && S.draft.mode !== "total") {
+      // first time switching: copy each employee's daily sum so nothing has to be retyped
+      active().forEach((e) => {
+        if (S.draft.totals[e.id] == null) { const s = rowSeconds(hoursOf(e.id)); if (s > 0) S.draft.totals[e.id] = C.fmtDuration(s); }
+      });
+    }
+    tsView = v;
+    if (v === "daily" || v === "total") S.draft.mode = v;
+    save(); renderTimesheet();
+  }
+  document.querySelectorAll("#tsMode button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+
   function renderTimesheet() {
+    document.querySelectorAll("#tsMode button").forEach((b) => b.classList.toggle("active", b.dataset.view === tsView));
+    $("tsImport").hidden = tsView !== "import";
+    $("tsTableWrap").hidden = tsView === "import";
+    $("tsHint").innerHTML = tsView === "daily"
+      ? "Type the hours for each day as <strong>HH:MM:SS</strong> (for example 7:45:30). You can also type 8 or 7.5 for plain hours. The total is added up for you."
+      : tsView === "total"
+        ? "Type each employee's <strong>total hours</strong> for the whole period as HH:MM:SS (for example 45:30:00), or plain hours like 45.5."
+        : "Choose an Excel or CSV file. Your daily or total hours are filled in automatically.";
+    $("tsUsing").textContent = tsView === "import" ? "" : "Payroll is using: " + (S.draft.mode === "total" ? "the TOTAL hours typed below." : "the DAILY hours below (added up).");
+    if (tsView === "import") { $("tsOutside").textContent = ""; return; }
+    if (tsView === "total") return renderTotalsTable();
     const t = $("tsTable"), emps = active();
+    t.className = "grid-table ts";
     if (!emps.length) { t.innerHTML = '<tr><td class="muted">No active employees. Add them in the Employees tab.</td></tr>'; return; }
     const days = periodDays();
     if (!days.length) { t.innerHTML = '<tr><td class="warn">' + esc(periodError()) + " Pick the start and end dates at the top.</td></tr>"; return; }
@@ -304,11 +339,35 @@
     $("tsOutside").textContent = outside ? outside + " hour entr" + (outside === 1 ? "y is" : "ies are") + " saved for dates outside this period and are NOT counted. Change the dates to include them." : "";
   }
   const h_has = (v) => String(v || "").trim() !== "";
+
+  // "Total hours" view: one box per employee.
+  function renderTotalsTable() {
+    const t = $("tsTable"), emps = active();
+    $("tsOutside").textContent = "";
+    if (!emps.length) { t.innerHTML = '<tr><td class="muted">No active employees. Add them in the Employees tab.</td></tr>'; return; }
+    const secs = (id) => { const p = C.parseDuration(S.draft.totals[id]); return p.ok ? p.seconds : 0; };
+    t.className = "grid-table ts totals";
+    t.innerHTML = '<tr><th>Employee</th><th>Total hours (HH:MM:SS)</th></tr>' +
+      emps.map((e) => {
+        const v = S.draft.totals[e.id] || "", p = C.parseDuration(v);
+        return '<tr data-id="' + e.id + '"><td class="name"><input data-f="name" value="' + esc(e.name) + '" aria-label="Employee name"></td>' +
+          '<td><input data-t="1" value="' + esc(v) + '" placeholder="0:00:00" inputmode="text"' + (p.ok ? "" : ' class="invalid" title="' + esc(p.error) + '"') + "></td></tr>";
+      }).join("") +
+      '<tr class="total"><td>TOTAL</td><td class="num" style="text-align:left" id="tsGrand">' + C.fmtDuration(emps.reduce((a, e) => a + secs(e.id), 0)) + "</td></tr>";
+  }
   function rowSeconds(h) {
     return periodDays().reduce((a, d) => { const p = C.parseDuration(h[d]); return a + (p.ok ? p.seconds : 0); }, 0);
   }
   $("tsTable").addEventListener("input", (ev) => {
-    const inp = ev.target; if (inp.dataset.d == null) return;
+    const inp = ev.target;
+    if (inp.dataset.t != null) {                       // "Total hours" box
+      const id = inp.closest("tr").dataset.id, v = inp.value.trim(), p = C.parseDuration(v);
+      if (v) S.draft.totals[id] = v; else delete S.draft.totals[id];
+      inp.classList.toggle("invalid", !p.ok); inp.title = p.ok ? "" : p.error;
+      $("tsGrand").textContent = C.fmtDuration(active().reduce((a, e) => { const q = C.parseDuration(S.draft.totals[e.id]); return a + (q.ok ? q.seconds : 0); }, 0));
+      save(); return;
+    }
+    if (inp.dataset.d == null) return;
     const tr = inp.closest("tr"), h = hoursOf(tr.dataset.id);
     if (inp.value.trim()) h[inp.dataset.d] = inp.value.trim(); else delete h[inp.dataset.d];
     const p = C.parseDuration(inp.value);
@@ -320,14 +379,19 @@
   $("tsTable").addEventListener("change", (ev) => {
     const inp = ev.target;
     if (inp.dataset.f === "name") { renameEmployee(inp.closest("tr").dataset.id, inp); return; }
+    if (inp.dataset.t != null) {                       // tidy a total into HH:MM:SS
+      const p = C.parseDuration(inp.value);
+      if (p.ok && inp.value.trim()) { inp.value = C.fmtDuration(p.seconds); S.draft.totals[inp.closest("tr").dataset.id] = inp.value; save(); }
+      return;
+    }
     // tidy a valid entry into HH:MM:SS when leaving the box
     if (inp.dataset.d == null || !inp.value.trim()) return;
     const p = C.parseDuration(inp.value);
     if (p.ok) { inp.value = C.fmtDuration(p.seconds); hoursOf(inp.closest("tr").dataset.id)[inp.dataset.d] = inp.value; save(); }
   });
   $("clearHours").addEventListener("click", () => {
-    if (!confirm("Clear all hours for this period? Saved payrolls in History are not affected.")) return;
-    S.draft.hours = {}; save(); renderTimesheet(); $("importReport").innerHTML = ""; toast("Hours cleared.");
+    if (!confirm("Clear ALL hours (daily and total) for this period? Saved payrolls in History are not affected.")) return;
+    S.draft.hours = {}; S.draft.totals = {}; save(); renderTimesheet(); $("importReport").innerHTML = ""; $("goTs").hidden = true; toast("Hours cleared.");
   });
 
   /* ---------- import Excel / CSV ---------- */
@@ -397,7 +461,7 @@
       if (!emp.active) { inactive.push(emp.name); continue; }
       if (seen.has(emp.id)) { dupes.push(emp.name); continue; }
       seen.add(emp.id);
-      const hours = {};
+      const hours = {}; let totalStr = null;
       if (useDays) {
         Object.keys(dayCols).forEach((iso) => {
           const p = cellSeconds(get(r, dayCols[iso]));
@@ -406,19 +470,21 @@
         });
       } else {
         const p = cellSeconds(get(r, totalCol));
-        if (!p.ok) badCells.push(emp.name + " total"); else if (p.seconds) hours[days[0]] = C.fmtDuration(p.seconds);
+        if (!p.ok) badCells.push(emp.name + " total"); else totalStr = C.fmtDuration(p.seconds);
       }
-      found.push({ emp, hours });
+      found.push({ emp, hours, totalStr });
     }
     if (!found.length) {
       $("importReport").innerHTML = '<p class="warn">No matching employees found.</p>' + listHtml("Unknown names (not imported)", unknown);
       return;
     }
-    if (!confirm("Import hours for " + found.length + " employee(s)? This replaces their current hours for this week.")) return;
-    found.forEach((f) => (S.draft.hours[f.emp.id] = f.hours));
+    if (!confirm("Import " + (useDays ? "daily" : "total") + " hours for " + found.length + " employee(s)? This replaces their current " + (useDays ? "daily" : "total") + " hours for this period.")) return;
+    if (useDays) { found.forEach((f) => (S.draft.hours[f.emp.id] = f.hours)); S.draft.mode = "daily"; }
+    else { found.forEach((f) => { if (f.totalStr != null) S.draft.totals[f.emp.id] = f.totalStr; }); S.draft.mode = "total"; }
     save(); renderTimesheet();
+    $("goTs").hidden = false; $("goTs").textContent = useDays ? "Open the daily timesheet" : "Open the total hours";
     $("importReport").innerHTML = "<p><strong>Imported " + found.length + " employee(s).</strong>" +
-      (useDays ? "" : " The file only had weekly totals, so each total was placed in the first day.") + "</p>" +
+      (useDays ? " Payroll is now using the daily hours." : " The file only had totals, so they went into Total hours. Payroll is now using the total hours.") + "</p>" +
       listHtml("Unknown names, NOT imported. Add them in Employees first, or check the spelling", unknown) +
       listHtml("Inactive employees, NOT imported", inactive) +
       listHtml("Duplicate rows, only the first was used", dupes) +
@@ -426,6 +492,7 @@
       listHtml("Unreadable time values (left blank)", badCells);
     toast("Imported " + found.length + " employee(s).");
   }
+  $("goTs").addEventListener("click", () => setView(S.draft.mode));
   const listHtml = (title, arr) => arr.length ? '<p class="warn">' + esc(title) + ": " + arr.map(esc).join(", ") + "</p>" : "";
 
   // Read a column header as a date. Returns YYYY-MM-DD or null.
@@ -560,7 +627,7 @@
     const len = dayCount(S.draft.start, S.draft.end);
     if (confirm("Saved as " + snap.invoiceNo + ".\n\nStart the next period now? (Hours are cleared. The new dates follow on right after " + longDate(S.draft.end) + ", with the same length of " + len + " day" + (len === 1 ? "" : "s") + ". You can change them.)")) {
       S.draft.start = addDays(S.draft.end, 1); S.draft.end = addDays(S.draft.start, len - 1);
-      S.draft.hours = {}; S.draft.invoiceDate = toISO(new Date()); S.draft.invoiceNo = ""; save(); render();
+      S.draft.hours = {}; S.draft.totals = {}; S.draft.invoiceDate = toISO(new Date()); S.draft.invoiceNo = ""; save(); render();
     }
   }
   document.querySelectorAll(".js-save").forEach((b) => b.addEventListener("click", savePayroll));
@@ -689,7 +756,7 @@
       const j = JSON.parse(await f.text()), d = j.data || j;
       if (!Array.isArray(d.employees)) throw new Error("This is not a payroll backup file.");
       if (!confirm("Replace ALL data in this browser with the backup (" + d.employees.length + " employees, " + (d.history || []).length + " saved payrolls)?")) return;
-      S = normalize(d);
+      S = normalize(d); tsView = S.draft.mode;
       if (!S.draft.start) S.draft.start = defaultStart();
       if (!S.draft.end) S.draft.end = addDays(S.draft.start, 6);
       if (!S.draft.invoiceDate) S.draft.invoiceDate = toISO(new Date());
@@ -699,7 +766,7 @@
   $("resetAll").addEventListener("click", () => {
     if (!confirm("Delete ALL employees, hours and payroll history in this browser?")) return;
     if (!confirm("Are you sure? Download a backup first if you might need it. This cannot be undone.")) return;
-    S = defaults(); S.draft.start = defaultStart(); S.draft.end = addDays(S.draft.start, 6); S.draft.invoiceDate = toISO(new Date()); save(); render(); toast("All data deleted.");
+    S = defaults(); tsView = "daily"; S.draft.start = defaultStart(); S.draft.end = addDays(S.draft.start, 6); S.draft.invoiceDate = toISO(new Date()); save(); render(); toast("All data deleted.");
   });
 
   render("dashboard");

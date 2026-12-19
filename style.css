@@ -133,3 +133,14 @@ td.c-client,th.c-client{color:var(--c-client);background:var(--c-client-bg)}
 .invoice-edit{margin:6px 0 4px}
 .warn.small{margin:6px 0 0}
 
+
+/* choose how to enter hours */
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--accent);border-radius:10px;overflow:hidden;margin-bottom:8px}
+.seg button{border:0;border-radius:0;background:var(--card);color:var(--accent);padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;border-right:1px solid var(--accent)}
+.seg button:last-child{border-right:0}
+.seg button:hover{background:var(--accent-soft)}
+.seg button.active{background:var(--accent);color:var(--on-accent)}
+.using{margin:2px 0 8px;font-weight:600;color:var(--c-client)}
+.totals td input[data-t]{width:200px;text-align:left}
+#tsImport{margin:10px 0}
+.totals td.name input{width:230px}
