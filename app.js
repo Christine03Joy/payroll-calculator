@@ -390,8 +390,7 @@
     const L = "text-align:left;";
     const rows = s.rows.map((r) =>
       "<tr><td style=\"" + td + L + "\">" + esc(r.name) + "</td><td style=\"" + td + "\">" + C.fmtUSD(r.baseCents) + "</td><td style=\"" + td + "\">" + C.fmtUSD(r.rateCents) +
-      "</td><td style=\"" + td + "\">" + C.fmtUSD(r.wiseCents) + "</td><td style=\"" + td + "\">" + C.fmtUSD(r.bankCents) + "</td><td style=\"" + td + "color:#047857;font-weight:600;\">" + C.fmtUSD(r.clientCents) +
-      "</td><td style=\"" + td + "\">" + C.fmtDuration(r.seconds) + "</td></tr>").join("");
+      "</td><td style=\"" + td + "\">" + C.fmtDuration(r.seconds) + "</td><td style=\"" + td + "color:#047857;font-weight:600;\">" + C.fmtUSD(r.clientCents) + "</td></tr>").join("");
     const tot = "padding:8px;border-top:2px solid #1c2433;text-align:right;font-weight:700;font-size:10pt;white-space:nowrap;background:#f7f9fc;";
     const sumRow = (label, c, style) => "<tr><td style=\"padding:7px 10px;border-bottom:1px solid #dfe4ee;" + (style || "") + "\">" + label +
       "</td><td style=\"padding:7px 10px;border-bottom:1px solid #dfe4ee;text-align:right;" + (style || "") + "\">" + C.fmtUSD(c) +
@@ -404,19 +403,15 @@
       "<div><strong>Invoice No:</strong> " + esc(s.invoiceNo) + "</div><div><strong>Invoice date:</strong> " + esc(s.invoiceDate ? longDate(s.invoiceDate) : "") +
       "</div><div><strong>Work period:</strong> " + esc(s.periodLabel) + "</div></td></tr></table>" +
       '<div style="font-weight:700;margin:6px 0;">Employee payroll breakdown</div>' +
-      '<table style="width:100%;border-collapse:collapse;"><tr><th style="' + th + L + '">Employee</th><th style="' + th + '">Base Pay</th><th style="' + th + '">Rate</th><th style="' + th +
-      '">3% Wise Fee</th><th style="' + th + '">Bank Fee</th><th style="' + th + 'color:#047857;">Client Pays</th><th style="' + th + '">Work Hours</th></tr>' + rows +
-      '<tr><td style="' + tot + L + '">TOTAL</td><td style="' + tot + '">' + C.fmtUSD(t.baseCents) + '</td><td style="' + tot + '"></td><td style="' + tot + '">' + C.fmtUSD(t.wiseCents) +
-      '</td><td style="' + tot + '">' + C.fmtUSD(t.bankCents) + '</td><td style="' + tot + 'color:#047857;">' + C.fmtUSD(t.clientCents) + '</td><td style="' + tot + '">' + C.fmtDuration(t.seconds) + "</td></tr></table>" +
+      '<table style="width:100%;border-collapse:collapse;"><tr><th style="' + th + L + '">Employee</th><th style="' + th + '">Base Pay</th><th style="' + th + '">Rate</th><th style="' + th + '">Work Hours</th><th style="' + th + 'color:#047857;">Client Pays</th></tr>' + rows +
+      '<tr><td style="' + tot + L + '">TOTAL</td><td style="' + tot + '">' + C.fmtUSD(t.baseCents) + '</td><td style="' + tot + '"></td><td style="' + tot + '">' + C.fmtDuration(t.seconds) +
+      '</td><td style="' + tot + 'color:#047857;">' + C.fmtUSD(t.clientCents) + "</td></tr></table>" +
       '<div style="font-weight:700;margin:18px 0 6px;">Summary</div>' +
       '<table style="width:100%;max-width:520px;border-collapse:collapse;font-size:10.5pt;"><tr><th style="padding:7px 10px;text-align:left;border-bottom:2px solid #1c2433;">Description</th><th style="padding:7px 10px;text-align:right;border-bottom:2px solid #1c2433;">USD</th><th style="padding:7px 10px;text-align:right;border-bottom:2px solid #1c2433;">PHP</th></tr>' +
       sumRow("Total Base Pay <span style=\"color:#5c6880;\">(employees receive)</span>", t.baseCents, "color:#2457c5;") +
-      sumRow("Total Wise Fees (3%)", t.wiseCents, "color:#c2410c;") +
-      sumRow("Total Bank Fees", t.bankCents, "color:#7c3aed;") +
       sumRow("<strong>Total Client Pays</strong>", t.clientCents, "background:#e8f7f0;color:#047857;font-weight:700;font-size:12pt;") +
       "</table>" +
       '<p style="font-size:9.5pt;margin-top:12px;"><strong>Exchange rate used:</strong> 1 USD = ₱' + (r4 ? C.fmtRate(r4) : "—") + "</p>" +
-      '<p style="font-size:9pt;color:#5c6880;margin:4px 0;">Employees receive their full Base Pay. The 3% Wise fee (calculated from Base Pay only) and bank transfer fees are added on top and paid by the client.</p>' +
       '<p style="font-size:9pt;color:#5c6880;margin:4px 0;">PHP conversion is based on the administrator\'s selected exchange rate. Actual Wise conversion rates and received amounts may vary.</p></div>';
   }
   function renderInvoice() {
