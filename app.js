@@ -120,11 +120,18 @@
       r.name = e.name; r.id = e.id; rows.push(r);
     });
     const totals = C.calcTotals(rows);
-    const rate4 = C.parseRate(S.draft.rateStr);
+    const parsed = C.parseRate(S.draft.rateStr), rate4 = parsed && parsed > 0 ? parsed : null;
+    // What the team receives in pesos: Base Pay x exchange rate (fees are paid out of the client's payment).
+    // Each person is converted and rounded on their own; the total is the sum of those rows.
+    totals.basePhpCents = rate4 ? 0 : null;
+    rows.forEach((r) => {
+      r.basePhpCents = rate4 ? C.toPhp(r.baseCents, rate4) : null;
+      if (rate4) totals.basePhpCents += r.basePhpCents;
+    });
     return {
       rows, totals, invalid,
       periodErr: periodError(),
-      rate4: rate4 && rate4 > 0 ? rate4 : null,
+      rate4,
       errors: C.validate(rows, totals),
     };
   }
@@ -137,7 +144,7 @@
       start: S.draft.start, end: S.draft.end, periodLabel: ok ? periodLabel(S.draft.start, S.draft.end) : "(choose valid dates)",
       invoiceDate: S.draft.invoiceDate, company: S.settings.company, client: S.settings.client,
       rate4: cur.rate4,
-      rows: cur.rows.map((r) => ({ name: r.name, seconds: r.seconds, rateCents: r.rateCents, baseCents: r.baseCents, wiseCents: r.wiseCents, bankCents: r.bankCents, clientCents: r.clientCents })),
+      rows: cur.rows.map((r) => ({ name: r.name, seconds: r.seconds, rateCents: r.rateCents, baseCents: r.baseCents, wiseCents: r.wiseCents, bankCents: r.bankCents, clientCents: r.clientCents, basePhpCents: r.basePhpCents })),
       totals: cur.totals,
     };
   }
@@ -227,7 +234,7 @@
       card("", "Active employees", active().length) +
       card("", "Employees with pay", t.payable) +
       card("", "Total work hours", C.fmtDuration(t.seconds)) +
-      card("base", "Total Base Pay", C.fmtUSD(t.baseCents), php(t.baseCents) + " (employees receive)") +
+      card("base", "Total Base Pay", C.fmtUSD(t.baseCents), (t.basePhpCents != null ? C.fmtPHP(t.basePhpCents) : "set exchange rate") + " (you receive after fees)") +
       card("wise", "Total Wise Fees (3%)", C.fmtUSD(t.wiseCents), php(t.wiseCents)) +
       card("bank", "Total Bank Fees", C.fmtUSD(t.bankCents), php(t.bankCents)) +
       card("client", "Total Client Pays", C.fmtUSD(t.clientCents), "Invoice total") +
@@ -535,13 +542,15 @@
   }
 
   /* ================= payroll table ================= */
+  const phpText = (c) => (c == null ? "—" : C.fmtPHP(c));
   function payTableHtml(rows, totals) {
-    return "<tr><th>Employee</th><th class=\"num\">Base Pay</th><th class=\"num\">Rate</th><th class=\"num\">3% Wise Fee</th><th class=\"num\">Bank Fee</th><th class=\"num c-client\">Client Pays</th><th class=\"num\">Work Hours</th></tr>" +
+    return "<tr><th>Employee</th><th class=\"num\">Base Pay</th><th class=\"num\">Rate</th><th class=\"num\">3% Wise Fee</th><th class=\"num\">Bank Fee</th><th class=\"num c-client\">Client Pays</th><th class=\"num\">Work Hours</th><th class=\"num c-php\" title=\"Base Pay x exchange rate\">Base Pay in PHP</th></tr>" +
       rows.map((r) => "<tr><td>" + esc(r.name) + '</td><td class="num c-base">' + C.fmtUSD(r.baseCents) + '</td><td class="num">' + C.fmtUSD(r.rateCents) +
         '</td><td class="num c-wise">' + C.fmtUSD(r.wiseCents) + '</td><td class="num c-bank">' + C.fmtUSD(r.bankCents) + '</td><td class="num c-client">' + C.fmtUSD(r.clientCents) +
-        '</td><td class="num">' + C.fmtDuration(r.seconds) + "</td></tr>").join("") +
+        '</td><td class="num">' + C.fmtDuration(r.seconds) + '</td><td class="num c-php">' + phpText(r.basePhpCents) + "</td></tr>").join("") +
       '<tr class="total"><td>TOTAL</td><td class="num">' + C.fmtUSD(totals.baseCents) + '</td><td></td><td class="num">' + C.fmtUSD(totals.wiseCents) +
-      '</td><td class="num">' + C.fmtUSD(totals.bankCents) + '</td><td class="num c-client">' + C.fmtUSD(totals.clientCents) + '</td><td class="num">' + C.fmtDuration(totals.seconds) + "</td></tr>";
+      '</td><td class="num">' + C.fmtUSD(totals.bankCents) + '</td><td class="num c-client">' + C.fmtUSD(totals.clientCents) + '</td><td class="num">' + C.fmtDuration(totals.seconds) +
+      '</td><td class="num c-php">' + phpText(totals.basePhpCents) + "</td></tr>";
   }
   function renderPayroll(showCheck) {
     const cur = current();
@@ -566,7 +575,7 @@
     const td = "padding:6px 8px;border-bottom:1px solid #dfe4ee;text-align:right;font-size:10pt;white-space:nowrap;";
     const L = "text-align:left;";
     const rows = s.rows.map((r) =>
-      "<tr><td style=\"" + td + L + "\">" + esc(r.name) + "</td><td style=\"" + td + "\">" + C.fmtUSD(r.baseCents) + "</td><td style=\"" + td + "\">" + C.fmtUSD(r.rateCents) +
+      "<tr><td style=\"" + td + L + "\">" + esc(r.name) + "</td><td style=\"" + td + "\">" + C.fmtUSD(r.rateCents) +
       "</td><td style=\"" + td + "\">" + C.fmtDuration(r.seconds) + "</td><td style=\"" + td + "color:#047857;font-weight:600;\">" + C.fmtUSD(r.clientCents) + "</td></tr>").join("");
     const tot = "padding:8px;border-top:2px solid #1c2433;text-align:right;font-weight:700;font-size:10pt;white-space:nowrap;background:#f7f9fc;";
     const sumRow = (label, c, style) => "<tr><td style=\"padding:7px 10px;border-bottom:1px solid #dfe4ee;" + (style || "") + "\">" + label +
@@ -580,12 +589,11 @@
       "<div><strong>Invoice No:</strong> " + esc(s.invoiceNo) + "</div><div><strong>Invoice date:</strong> " + esc(s.invoiceDate ? longDate(s.invoiceDate) : "") +
       "</div><div><strong>Work period:</strong> " + esc(s.periodLabel) + "</div></td></tr></table>" +
       '<div style="font-weight:700;margin:6px 0;">Employee payroll breakdown</div>' +
-      '<table style="width:100%;border-collapse:collapse;"><tr><th style="' + th + L + '">Employee</th><th style="' + th + '">Base Pay</th><th style="' + th + '">Rate</th><th style="' + th + '">Work Hours</th><th style="' + th + 'color:#047857;">Client Pays</th></tr>' + rows +
-      '<tr><td style="' + tot + L + '">TOTAL</td><td style="' + tot + '">' + C.fmtUSD(t.baseCents) + '</td><td style="' + tot + '"></td><td style="' + tot + '">' + C.fmtDuration(t.seconds) +
+      '<table style="width:100%;border-collapse:collapse;"><tr><th style="' + th + L + '">Employee</th><th style="' + th + '">Rate</th><th style="' + th + '">Work Hours</th><th style="' + th + 'color:#047857;">Client Pays</th></tr>' + rows +
+      '<tr><td style="' + tot + L + '">TOTAL</td><td style="' + tot + '"></td><td style="' + tot + '">' + C.fmtDuration(t.seconds) +
       '</td><td style="' + tot + 'color:#047857;">' + C.fmtUSD(t.clientCents) + "</td></tr></table>" +
       '<div style="font-weight:700;margin:18px 0 6px;">Summary</div>' +
       '<table style="width:100%;max-width:520px;border-collapse:collapse;font-size:10.5pt;"><tr><th style="padding:7px 10px;text-align:left;border-bottom:2px solid #1c2433;">Description</th><th style="padding:7px 10px;text-align:right;border-bottom:2px solid #1c2433;">USD</th><th style="padding:7px 10px;text-align:right;border-bottom:2px solid #1c2433;">PHP</th></tr>' +
-      sumRow("Total Base Pay <span style=\"color:#5c6880;\">(employees receive)</span>", t.baseCents, "color:#2457c5;") +
       sumRow("<strong>Total Client Pays</strong>", t.clientCents, "background:#e8f7f0;color:#047857;font-weight:700;font-size:12pt;") +
       "</table>" +
       '<p style="font-size:9.5pt;margin-top:12px;"><strong>Exchange rate used:</strong> 1 USD = ₱' + (r4 ? C.fmtRate(r4) : "—") + "</p>" +
@@ -636,16 +644,18 @@
   const fileBase = (s) => "Payroll_" + s.start + "_to_" + s.end;
   function sheetRows(s) {
     const r4 = s.rate4, n = C.centsToNumber, phpN = (c) => (r4 ? C.toPhp(c, r4) / 100 : "");
+    // Base Pay in PHP: saved value if present (older saved payrolls: convert now)
+    const basePhp = (r) => (r.basePhpCents != null ? r.basePhpCents / 100 : phpN(r.baseCents));
     const out = [
       [s.company || "Payroll"], ["Invoice No", s.invoiceNo], ["Work period", s.periodLabel], ["Invoice date", s.invoiceDate ? longDate(s.invoiceDate) : ""],
       ["Exchange rate (1 USD = PHP)", r4 ? r4 / 10000 : ""], [],
-      ["Employee", "Base Pay (USD)", "Rate (USD/hr)", "3% Wise Fee (USD)", "Bank Fee (USD)", "Client Pays (USD)", "Work Hours"],
+      ["Employee", "Base Pay (USD)", "Rate (USD/hr)", "3% Wise Fee (USD)", "Bank Fee (USD)", "Client Pays (USD)", "Work Hours", "Base Pay in PHP"],
     ];
-    s.rows.forEach((r) => out.push([r.name, n(r.baseCents), n(r.rateCents), n(r.wiseCents), n(r.bankCents), n(r.clientCents), C.fmtDuration(r.seconds)]));
+    s.rows.forEach((r) => out.push([r.name, n(r.baseCents), n(r.rateCents), n(r.wiseCents), n(r.bankCents), n(r.clientCents), C.fmtDuration(r.seconds), basePhp(r)]));
     const t = s.totals;
-    out.push(["TOTAL", n(t.baseCents), "", n(t.wiseCents), n(t.bankCents), n(t.clientCents), C.fmtDuration(t.seconds)]);
+    out.push(["TOTAL", n(t.baseCents), "", n(t.wiseCents), n(t.bankCents), n(t.clientCents), C.fmtDuration(t.seconds), basePhp({ basePhpCents: t.basePhpCents, baseCents: t.baseCents })]);
     out.push([], ["Description", "USD", "PHP"],
-      ["Total Base Pay (employees receive)", n(t.baseCents), phpN(t.baseCents)],
+      ["Total Base Pay (employees receive)", n(t.baseCents), basePhp({ basePhpCents: t.basePhpCents, baseCents: t.baseCents })],
       ["Total Wise Fees", n(t.wiseCents), phpN(t.wiseCents)],
       ["Total Bank Fees", n(t.bankCents), phpN(t.bankCents)],
       ["Total Client Pays", n(t.clientCents), phpN(t.clientCents)]);
@@ -655,10 +665,10 @@
     if (!window.XLSX) return toast("Excel tool did not load. Refresh and try again.", true);
     const aoa = sheetRows(s), ws = XLSX.utils.aoa_to_sheet(aoa);
     const range = XLSX.utils.decode_range(ws["!ref"]);
-    for (let r = 6; r <= range.e.r; r++) for (let c = 1; c <= 5; c++) {
+    for (let r = 6; r <= range.e.r; r++) for (const c of [1, 2, 3, 4, 5, 7]) {
       const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell && cell.t === "n") cell.z = "#,##0.00";
     }
-    ws["!cols"] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 15 }, { wch: 18 }, { wch: 12 }];
+    ws["!cols"] = [{ wch: 34 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 15 }, { wch: 18 }, { wch: 12 }, { wch: 18 }];
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Payroll");
     XLSX.writeFile(wb, fileBase(s) + ".xlsx"); toast("Excel file downloaded.");
   }

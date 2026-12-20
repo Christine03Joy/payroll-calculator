@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Payroll &amp; Wise Invoice Calculator</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=7">
 <script>
   // Apply the saved theme before the page paints (no flash). ?theme=night|day works for testing.
   (function(){var q=(location.search.match(/theme=(day|night)/)||[])[1],s=null;
@@ -124,6 +124,7 @@
       <div class="table-wrap"><table class="grid-table money" id="payTable"></table></div>
       <p id="checkMsg" class="msg"></p>
       <p class="muted small">Employees receive their full Base Pay. The 3% Wise fee (from Base Pay only) and the bank fee are added on top and paid by the client.</p>
+      <p class="muted small"><strong>Base Pay in PHP</strong> = Base Pay x the exchange rate at the top. It shows how many pesos you receive once the Wise and bank fees are taken out of the client's payment. Each person is converted separately and the total adds them up.</p>
     </div>
   </section>
 
@@ -209,6 +210,6 @@
 <script src="vendor/html2pdf.bundle.min.js"></script>
 <script src="calc.js?v=5"></script>
 <script src="theme.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
