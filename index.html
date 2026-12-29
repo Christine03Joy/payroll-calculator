@@ -3,8 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Christine Joy Portuguez">
+<meta name="copyright" content="&copy; 2026 Christine Joy Portuguez. All rights reserved.">
+<!-- &copy; 2026 Christine Joy Portuguez. All rights reserved. -->
 <title>Payroll &amp; Wise Invoice Calculator</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script>
   // Apply the saved theme before the page paints (no flash). ?theme=night|day works for testing.
   (function(){var q=(location.search.match(/theme=(day|night)/)||[])[1],s=null;
@@ -206,10 +209,15 @@
 
 <div id="printArea" aria-hidden="true"></div>
 
+<!-- Copyright badge: CJP logo + owner name. Floating, see-through, does not block clicks. -->
+<div class="copyright" role="contentinfo" aria-label="Copyright Christine Joy Portuguez">
+  <img src="assets/cjp-logo.png" alt="CJP logo" width="38" height="30">
+  <span>&copy; 2026 Christine Joy Portuguez<br>All rights reserved.</span>
+</div>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/html2pdf.bundle.min.js"></script>
-<script src="calc.js?v=5"></script>
-<script src="theme.js?v=5"></script>
-<script src="app.js?v=7"></script>
+<script src="calc.js?v=8"></script>
+<script src="theme.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

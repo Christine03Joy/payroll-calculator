@@ -24,3 +24,6 @@ The team list is NOT in this public code. Import it from your private backup fil
 
 ## Tests
 Open `tests/calc-tests.html` in a browser. It checks all formula test cases.
+
+## Copyright
+© 2026 Christine Joy Portuguez. All rights reserved. The code, design and logo may not be copied, reused or redistributed without written permission.

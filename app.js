@@ -1,3 +1,4 @@
+/* © 2026 Christine Joy Portuguez. All rights reserved. */
 (function () {
   "use strict";
   const C = window.PayCalc;
