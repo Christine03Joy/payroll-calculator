@@ -146,3 +146,14 @@ td.c-client,th.c-client{color:var(--c-client);background:var(--c-client-bg)}
 .totals td.name input{width:230px}
 
 .c-php{color:var(--c-php);font-weight:600}
+
+/* ---------- copyright badge (floating, see-through, never blocks clicks, hidden when printing) ---------- */
+.copyright{position:fixed;right:14px;bottom:12px;z-index:30;display:flex;align-items:center;gap:8px;
+  opacity:.4;pointer-events:none;user-select:none;-webkit-user-select:none;color:var(--text);
+  font:600 11px/1.3 "Segoe UI",Arial,sans-serif;letter-spacing:.02em;animation:cpFloat 6s ease-in-out infinite}
+.copyright img{height:30px;width:auto;display:block}
+[data-theme="night"] .copyright img{filter:invert(1)}
+@keyframes cpFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@media (prefers-reduced-motion:reduce){.copyright{animation:none}}
+@media (max-width:640px){.copyright{right:8px;bottom:6px;gap:6px;font-size:9.5px}.copyright img{height:22px}}
+@media print{.copyright{display:none!important}}
