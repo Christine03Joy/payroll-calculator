@@ -159,13 +159,14 @@
   <section id="tab-history" class="panel">
     <div class="card">
       <h2>Payroll History</h2>
-      <p class="muted">Saved payrolls never change, even if you edit rates or bank fees later.</p>
+      <p class="muted">Saved payrolls stay as they are, even if you edit rates or bank fees later, unless you click Edit and save your changes.</p>
       <div class="table-wrap"><table class="grid-table" id="histTable"></table></div>
     </div>
     <div class="card" id="histViewCard" hidden>
       <div class="card-head">
         <h2 id="histViewTitle">Saved invoice</h2>
         <div class="actions">
+          <button id="hEdit" class="primary">Edit this invoice</button>
           <button id="hPdf" class="primary">Download PDF</button>
           <button id="hPrint" class="secondary">Print</button>
           <button id="hXlsx" class="secondary">Excel</button>
@@ -218,6 +219,6 @@
 <script src="vendor/html2pdf.bundle.min.js"></script>
 <script src="calc.js?v=8"></script>
 <script src="theme.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@
     return {
       employees: [],
       settings: { company: "", client: "", prefix: "INV", nextNo: 1, weekStart: 0, bankCents: 61, rate4: 639000 },
-      draft: { start: "", end: "", mode: "daily", hours: {}, totals: {}, rateStr: "63.90", rateSource: "", invoiceDate: "", invoiceNo: "" },
+      draft: { start: "", end: "", mode: "daily", hours: {}, totals: {}, rateStr: "63.90", rateSource: "", invoiceDate: "", invoiceNo: "", editingId: "" },
       history: [],
     };
   }
@@ -47,6 +47,8 @@
     try { localStorage.setItem(KEY, JSON.stringify(S)); }
     catch (e) { toast("Could not save: browser storage is full or blocked.", true); }
   }
+  // Ask the browser not to clear saved data automatically.
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const norm = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -147,6 +149,8 @@
       rate4: cur.rate4,
       rows: cur.rows.map((r) => ({ name: r.name, seconds: r.seconds, rateCents: r.rateCents, baseCents: r.baseCents, wiseCents: r.wiseCents, bankCents: r.bankCents, clientCents: r.clientCents, basePhpCents: r.basePhpCents })),
       totals: cur.totals,
+      // what was typed, so the payroll can be reopened and edited later
+      work: { mode: S.draft.mode, hours: JSON.parse(JSON.stringify(S.draft.hours)), totals: { ...S.draft.totals }, rateStr: S.draft.rateStr, rateSource: S.draft.rateSource, ids: cur.rows.map((r) => r.id) },
     };
   }
   const autoInvoiceNo = () => (S.settings.prefix || "INV") + "-" + String(S.settings.nextNo).padStart(4, "0");
@@ -623,6 +627,20 @@
     if (problems.length) { alert("Cannot save yet:\n\n" + problems.join("\n")); return; }
     if (!cur.rows.length) { alert("There are no active employees."); return; }
     if (cur.totals.seconds === 0 && !confirm("All hours are zero. Save anyway?")) return;
+    // Editing a saved payroll: update that record in place.
+    const idx = S.draft.editingId ? S.history.findIndex((h) => h.id === S.draft.editingId) : -1;
+    if (idx >= 0) {
+      const old = S.history[idx];
+      if (confirm("Update saved invoice " + old.invoiceNo + " with these changes?\n\nOK = update it\nCancel = choose something else")) {
+        const upd = snapshot(cur, old.invoiceNo);
+        upd.id = old.id; upd.createdAt = old.createdAt; upd.updatedAt = new Date().toISOString();
+        S.history[idx] = upd; S.draft.editingId = "";
+        save(); render(); toast("Updated " + old.invoiceNo + ".");
+        return;
+      }
+      if (!confirm("Save as a NEW separate record instead? (" + old.invoiceNo + " stays as it was.)")) return;
+      S.draft.editingId = ""; S.draft.invoiceNo = "";
+    }
     const same = S.history.filter((h) => h.start === S.draft.start && h.end === S.draft.end);
     if (same.length && !confirm("This period was already saved as " + same.map((h) => h.invoiceNo).join(", ") + ".\n\nSave a NEW separate record? (The old one is kept.)")) return;
     const customNo = (S.draft.invoiceNo || "").trim(), invNo = nextInvoiceNo();
@@ -636,7 +654,7 @@
     const len = dayCount(S.draft.start, S.draft.end);
     if (confirm("Saved as " + snap.invoiceNo + ".\n\nStart the next period now? (Hours are cleared. The new dates follow on right after " + longDate(S.draft.end) + ", with the same length of " + len + " day" + (len === 1 ? "" : "s") + ". You can change them.)")) {
       S.draft.start = addDays(S.draft.end, 1); S.draft.end = addDays(S.draft.start, len - 1);
-      S.draft.hours = {}; S.draft.totals = {}; S.draft.invoiceDate = toISO(new Date()); S.draft.invoiceNo = ""; save(); render();
+      S.draft.hours = {}; S.draft.totals = {}; S.draft.invoiceDate = toISO(new Date()); S.draft.invoiceNo = ""; S.draft.editingId = ""; save(); render();
     }
   }
   document.querySelectorAll(".js-save").forEach((b) => b.addEventListener("click", savePayroll));
@@ -715,7 +733,7 @@
         '<tr data-id="' + h.id + '"><td>' + esc(h.invoiceNo) + "</td><td>" + esc(h.periodLabel) + "</td><td>" + esc(new Date(h.createdAt).toLocaleString()) +
         '</td><td class="num">' + h.totals.payable + '</td><td class="num">' + C.fmtDuration(h.totals.seconds) + '</td><td class="num">' + C.fmtUSD(h.totals.clientCents) +
         '</td><td class="num">' + (h.rate4 ? C.fmtPHP(C.toPhp(h.totals.clientCents, h.rate4)) : "") + '</td><td class="num">₱' + (h.rate4 ? C.fmtRate(h.rate4) : "") +
-        '</td><td><button class="link-btn" data-act="view">View</button><button class="link-btn del" data-act="del">Delete</button></td></tr>').join("");
+        '</td><td><button class="link-btn" data-act="view">View</button><button class="link-btn" data-act="open">Open again</button><button class="link-btn del" data-act="del">Delete</button></td></tr>').join("");
   }
   $("histTable").addEventListener("click", (ev) => {
     const act = ev.target.dataset.act; if (!act) return;
@@ -724,6 +742,8 @@
       viewing = h; $("histViewTitle").textContent = "Saved invoice " + h.invoiceNo;
       $("histView").innerHTML = invoiceHtml(h); $("histViewCard").hidden = false;
       $("histViewCard").scrollIntoView({ behavior: "smooth" });
+    } else if (act === "open") {
+      openSaved(h);
     } else if (act === "del") {
       if (!confirm("Permanently delete payroll " + h.invoiceNo + " (" + h.periodLabel + ")? This cannot be undone.")) return;
       S.history = S.history.filter((x) => x !== h); save();
@@ -731,6 +751,25 @@
       renderHistory(); toast("Deleted " + h.invoiceNo + ".");
     }
   });
+  // Load a saved payroll back into the Timesheet / Payroll Calculator so it can be edited.
+  function openSaved(h) {
+    const hasWork = Object.keys(S.draft.hours).some((k) => Object.keys(S.draft.hours[k] || {}).length) || Object.keys(S.draft.totals).length;
+    if (hasWork && S.draft.editingId !== h.id && !confirm("This replaces the hours currently on the Timesheet with those from " + h.invoiceNo + ".\n\nTip: Save Payroll first if you want to keep them. Continue?")) return;
+    S.draft.start = h.start; S.draft.end = h.end; S.draft.invoiceDate = h.invoiceDate || S.draft.invoiceDate;
+    S.draft.invoiceNo = h.invoiceNo; S.draft.editingId = h.id;
+    if (h.work) {
+      S.draft.mode = h.work.mode; S.draft.hours = JSON.parse(JSON.stringify(h.work.hours)); S.draft.totals = { ...h.work.totals };
+      S.draft.rateStr = h.work.rateStr; S.draft.rateSource = h.work.rateSource || "";
+    } else {                                   // older record: restore each person's total hours by name
+      S.draft.mode = "total"; S.draft.hours = {}; S.draft.totals = {};
+      h.rows.forEach((r) => { const e = S.employees.find((x) => norm(x.name) === norm(r.name)); if (e) S.draft.totals[e.id] = C.fmtDuration(r.seconds); });
+      if (h.rate4) S.draft.rateStr = C.fmtRate(h.rate4);
+    }
+    tsView = S.draft.mode;
+    save(); showTab("timesheet");
+    toast("Editing " + h.invoiceNo + ". Make your changes, then click Save Payroll to update it.");
+  }
+  $("hEdit").addEventListener("click", () => viewing && openSaved(viewing));
   $("hPdf").addEventListener("click", () => viewing && exportPdf(viewing));
   $("hPrint").addEventListener("click", () => viewing && printInvoice(viewing));
   $("hXlsx").addEventListener("click", () => viewing && exportXlsx(viewing));
